@@ -807,7 +807,11 @@ void apply(app::Update update) {
         topic = Topic::Playlists;
     } else if (auto* b = std::get_if<std::shared_ptr<const app::BrowseView>>(&update)) {
         std::string key = browse_key((*b)->kind, (*b)->of_uri);
-        s.state.lists[key] = *b;
+        auto& kept = s.state.lists[key];
+        // A reopened list shows what it had at once; the refresh replaces it when it arrives (or not, if it fails).
+        bool keep = kept && !kept->items.empty() && (*b)->items.empty() && ((*b)->loading || (*b)->failed);
+        if (keep) return;
+        kept = *b;
         if (!(*b)->of_uri.empty()) {  // bounded: every album opened would otherwise stay in memory
             s.detail_keys.erase(std::remove(s.detail_keys.begin(), s.detail_keys.end(), key), s.detail_keys.end());
             s.detail_keys.push_back(key);

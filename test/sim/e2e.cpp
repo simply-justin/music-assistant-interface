@@ -450,6 +450,27 @@ TEST(a_song_in_a_playlist_plays_on_through_the_playlist) {
     CHECK(g_panel->queue && g_panel->queue->items.size() > 1);  // the list came along
 }
 
+// A reopened playlist shows its songs at once, not "Loading…" until the server answers again.
+TEST(a_reopened_playlist_shows_its_songs_at_once) {
+    core::MediaItem pl;
+    pl.type = core::MediaType::Playlist;
+    pl.item_id = "1";
+    pl.provider = "library";
+    pl.name = "Friday Night Mix";
+    pl.uri = "library://playlist/1";
+    ui::open_detail(pl);
+    g_panel->run(600);
+    CHECK(find_text("Viva La Vida (Live in Buenos Aires)"));
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(200);
+    ui::open_detail(pl);
+    g_panel->run(1);  // the "loading" update is in, the server's answer not yet
+    lv_obj_update_layout(lv_screen_active());
+    CHECK(find_text("Viva La Vida (Live in Buenos Aires)"));
+    g_panel->run(600);
+    CHECK(find_text("Viva La Vida (Live in Buenos Aires)"));
+}
+
 // The song changing must not throw the list back to the top while someone is scrolling it.
 TEST(a_detail_list_keeps_its_place_when_the_song_changes) {
     core::MediaItem pl;
