@@ -32,6 +32,9 @@ struct Shell {
     std::string players_sig, queue_sig;  // signature() of the shown snapshot, kept to compare once
     std::string bar_key;                 // what the player bar was last built from
     std::deque<std::string> detail_keys; // album/artist/playlist lists kept, oldest first
+    // Screens keep their widgets while hidden; what changed meanwhile is replayed when shown.
+    std::vector<uint32_t> dirty;         // per screen: bit per Topic (All = rebuild)
+    std::vector<std::pair<ScreenId, lv_obj_t*>> nav;  // sidebar menu items, for the highlight
 };
 
 // Album, artist and playlist lists kept for going back; library lists are always kept.
@@ -46,6 +49,27 @@ Screen& screen(ScreenId id) { return *shell().screens[static_cast<size_t>(id)]; 
 
 void build_sidebar();
 void refresh_bar();
+std::string bar_key();
+
+constexpr uint32_t bit(Topic t) { return 1u << static_cast<unsigned>(t); }
+
+// A hidden screen missed this topic: it catches up when next shown.
+void mark_hidden(Topic t) {
+    auto& s = shell();
+    for (size_t i = 0; i < s.dirty.size(); ++i)
+        if (i != static_cast<size_t>(s.current)) s.dirty[i] |= bit(t);
+}
+
+void highlight_nav() {
+    auto& s = shell();
+    ScreenId tab = screen(s.current).tab();
+    for (auto& [id, r] : s.nav) {
+        bool on = id == tab;
+        lv_obj_set_style_bg_opa(r, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_color_t fg = on ? theme::text() : theme::text3();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(r); ++i) lv_obj_set_style_text_color(lv_obj_get_child(r, i), fg, 0);
+    }
+}
 
 void layout_for(Screen& scr) {
     auto& s = shell();
@@ -66,15 +90,25 @@ void show(ScreenId id) {
     layout_for(scr);
     kit::close_sheets();
     scr.on_open();
-    scr.refresh(Topic::All);
-    build_sidebar();  // selected item follows the screen
-    refresh_bar();
+    // Only what changed since it was last shown: rebuilding a screen per tap cost 50–400 ms.
+    uint32_t d = s.dirty[static_cast<size_t>(id)];
+    s.dirty[static_cast<size_t>(id)] = 0;
+    if (d & bit(Topic::All)) scr.refresh(Topic::All);
+    else
+        for (unsigned t = 1; t <= static_cast<unsigned>(Topic::Update); ++t)
+            if (d & (1u << t)) scr.refresh(static_cast<Topic>(t));
+    if (s.nav.empty()) build_sidebar();
+    else highlight_nav();  // selected item follows the screen
+    if (bar_key() != s.bar_key) refresh_bar();
 }
 
 void build_all() {
     auto& s = shell();
     for (auto* r : s.roots) lv_obj_delete(r);
     s.roots.clear();
+    s.dirty.assign(s.screens.size(), bit(Topic::All));
+    s.bar_key.clear();
+    s.nav.clear();
     if (s.side) lv_obj_delete(s.side);
     if (s.bar) lv_obj_delete(s.bar);
     lv_obj_set_style_bg_color(s.base, theme::bg(), 0);
@@ -136,13 +170,14 @@ lv_obj_t* side_item(lv_obj_t* parent, const char* glyph, const std::string& labe
 void build_sidebar() {
     auto& s = shell();
     lv_obj_clean(s.side);
+    s.nav.clear();
     ScreenId tab = screen(s.current).tab();
 
     struct Item { ScreenId id; const char* glyph; i18n::Str label; };
     for (const Item& it : {Item{ScreenId::Home, icon::home, i18n::Str::nav_home}, Item{ScreenId::Search, icon::search, i18n::Str::nav_search},
                            Item{ScreenId::Library, icon::library, i18n::Str::nav_library}, Item{ScreenId::Queue, icon::queue, i18n::Str::nav_queue}}) {
         ScreenId id = it.id;
-        side_item(s.side, it.glyph, tr(it.label), tab == id, [id] { open(id); });
+        s.nav.push_back({id, side_item(s.side, it.glyph, tr(it.label), tab == id, [id] { open(id); })});
     }
 
     // Your playlists (as many as fit).
@@ -170,7 +205,8 @@ void build_sidebar() {
         }
     }
     kit::spacer(s.side);
-    side_item(s.side, icon::settings, tr(i18n::Str::nav_settings), tab == ScreenId::Settings, [] { open(ScreenId::Settings); });
+    s.nav.push_back({ScreenId::Settings, side_item(s.side, icon::settings, tr(i18n::Str::nav_settings), tab == ScreenId::Settings,
+                                                   [] { open(ScreenId::Settings); })});
 }
 
 // Everything the player bar shows except the clock: equal keys = nothing to redraw.
@@ -374,6 +410,19 @@ std::string signature(const core::QueueState& q) {
     return k;
 }
 
+// What a list screen draws of each item; equal = a refreshed list needs no rebuild.
+bool same_items(const std::vector<core::MediaItem>& a, const std::vector<core::MediaItem>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto &x = a[i], &y = b[i];
+        if (x.uri != y.uri || x.name != y.name || x.favorite != y.favorite || x.editable != y.editable ||
+            x.duration_s != y.duration_s || x.image.has_value() != y.image.has_value() ||
+            (x.image && x.image->path != y.image->path) || kit::subtitle(x) != kit::subtitle(y))
+            return false;
+    }
+    return true;
+}
+
 // The clock moved (from the server or the local 1 Hz tick): progress only, never a rebuild.
 void show_elapsed() {
     auto& s = shell();
@@ -461,10 +510,14 @@ std::string back_label() {
     return s.stack.empty() ? screen(screen(s.current).tab()).title() : screen(s.stack.back()).title();
 }
 
-void set_detail_item(const core::MediaItem& item) { shell().detail = item; }
+void set_detail_item(const core::MediaItem& item) {
+    shell().detail = item;
+    shell().dirty[static_cast<size_t>(ScreenId::Detail)] |= bit(Topic::All);  // another item: build it anew
+}
 SettingsPage settings_page() { return shell().page; }
 
 void open_settings_page(SettingsPage page) {
+    if (shell().page != page) shell().dirty[static_cast<size_t>(ScreenId::Settings)] |= bit(Topic::All);
     shell().page = page;
     open(ScreenId::Settings);
 }
@@ -680,7 +733,11 @@ bool State::favourite(const core::MediaItem& m) const {
 void set_favourite(const core::MediaItem& item, bool on) {
     shell().state.favourite_override[item.uri] = on;
     send(app::cmd::SetFavourite{item, on});
-    kit::later([] { screen(shell().current).refresh(Topic::All); });  // repaint the heart
+    for (auto& d : shell().dirty) d |= bit(Topic::All);  // the heart shows on other screens too
+    kit::later([] {
+        shell().dirty[static_cast<size_t>(shell().current)] = 0;
+        screen(shell().current).refresh(Topic::All);  // repaint the heart
+    });
 }
 
 void play(const core::MediaItem& item, const std::optional<core::MediaItem>& context, bool radio) {
@@ -765,7 +822,7 @@ void apply(app::Update update) {
         apply_diagnostics();
         // Status arrives every 30 s (uptime, Wi-Fi). Only Settings and the start-up screen show it;
         // rebuilding any other screen would cancel a tap in progress for nothing.
-        if (s.current != ScreenId::Settings && s.current != ScreenId::Boot) return;
+        if (s.current != ScreenId::Settings && s.current != ScreenId::Boot) return mark_hidden(Topic::Panel);
         topic = Topic::Panel;
     } else if (auto* p = std::get_if<std::shared_ptr<const app::PlayersView>>(&update)) {
         std::string sig = signature(**p);
@@ -803,7 +860,9 @@ void apply(app::Update update) {
         s.state.search = *sv;
         topic = Topic::Search;
     } else if (auto* pl = std::get_if<std::shared_ptr<const app::PlaylistsView>>(&update)) {
+        bool same = s.state.playlists && same_items(s.state.playlists->playlists, (*pl)->playlists);
         s.state.playlists = *pl;
+        if (same) return;  // reloaded on every Library visit: unchanged = nothing to rebuild
         topic = Topic::Playlists;
     } else if (auto* b = std::get_if<std::shared_ptr<const app::BrowseView>>(&update)) {
         std::string key = browse_key((*b)->kind, (*b)->of_uri);
@@ -811,6 +870,8 @@ void apply(app::Update update) {
         // A reopened list shows what it had at once; the refresh replaces it when it arrives (or not, if it fails).
         bool keep = kept && !kept->items.empty() && (*b)->items.empty() && ((*b)->loading || (*b)->failed);
         if (keep) return;
+        // A refresh that brings the same list changes nothing on screen: no rebuild.
+        bool same = kept && !kept->loading && !(*b)->loading && kept->failed == (*b)->failed && same_items(kept->items, (*b)->items);
         kept = *b;
         if (!(*b)->of_uri.empty()) {  // bounded: every album opened would otherwise stay in memory
             s.detail_keys.erase(std::remove(s.detail_keys.begin(), s.detail_keys.end(), key), s.detail_keys.end());
@@ -820,6 +881,7 @@ void apply(app::Update update) {
                 s.detail_keys.pop_front();
             }
         }
+        if (same) return;
         topic = Topic::Browse;
     } else if (auto* t = std::get_if<app::Toast>(&update)) {
         auto action = t->action;
@@ -829,6 +891,12 @@ void apply(app::Update update) {
         build_all();  // every label is re-created in the new language
         show(s.current);
         return;
+    }
+    if (topic == Topic::All) {
+        for (auto& d : s.dirty) d |= bit(Topic::All);
+        s.dirty[static_cast<size_t>(s.current)] = 0;
+    } else {
+        mark_hidden(topic);
     }
     lv_obj_t* root = s.roots[static_cast<size_t>(s.current)];
     int32_t y = lv_obj_get_scroll_y(root);
