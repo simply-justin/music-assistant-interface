@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../host/check.hpp"
+#include "../../components/ui/kit.hpp"
 #include "app/app.hpp"
 #include "backend/mock_backend.hpp"
 #include "fake_platform.hpp"
@@ -158,12 +159,19 @@ void press_at(lv_point_t p, uint32_t hold_ms) {
 
 // What a press at this label would hit, when that is something that acts on a tap (it has an
 // event handler): the label's row or button, not a screen-wide container behind a plain label.
+// Has a handler other than kit's scroll tracking (which every scroll area carries).
+bool acts(lv_obj_t* o) {
+    for (uint32_t i = 0; i < lv_obj_get_event_count(o); ++i)
+        if (lv_event_dsc_get_cb(lv_obj_get_event_dsc(o, i)) != ui::kit::note_scroll) return true;
+    return false;
+}
+
 lv_obj_t* tap_target(lv_obj_t* label) {
     lv_point_t p = center(label);
     lv_obj_t* hit = lv_indev_search_obj(lv_layer_top(), &p);
     if (!hit) hit = lv_indev_search_obj(lv_screen_active(), &p);
     for (lv_obj_t* o = label; o; o = lv_obj_get_parent(o))
-        if (o == hit) return lv_obj_get_event_count(hit) > 0 ? hit : nullptr;
+        if (o == hit) return acts(hit) ? hit : nullptr;
     return nullptr;
 }
 

@@ -15,6 +15,7 @@ using Action = std::function<void()>;
 void on_click(lv_obj_t* obj, Action action);
 // Taps that land on a scroller still moving are not clicks (on_click ignores them).
 void track_scroll(lv_obj_t* scroller);
+void note_scroll(lv_event_t* e);  // the handler track_scroll adds (tests skip it when looking for taps)
 void on_long_press(lv_obj_t* obj, Action action);
 // Runs `action` after the current event. Use it when a click rebuilds the container it sits in.
 void later(Action action);

@@ -89,10 +89,12 @@ void on_click(lv_obj_t* obj, Action action) {
     });
 }
 
-void track_scroll(lv_obj_t* scroller) {
-    // Only a finger's scroll (or its glide) counts; a rebuild putting the list back does not.
-    lv_obj_add_event_cb(scroller, [](lv_event_t*) { if (lv_indev_active()) g_scrolled_at = lv_tick_get() | 1; }, LV_EVENT_SCROLL, nullptr);
+// Only a finger's scroll (or its glide) counts; a rebuild putting the list back does not.
+void note_scroll(lv_event_t*) {
+    if (lv_indev_active()) g_scrolled_at = lv_tick_get() | 1;
 }
+
+void track_scroll(lv_obj_t* scroller) { lv_obj_add_event_cb(scroller, note_scroll, LV_EVENT_SCROLL, nullptr); }
 void on_long_press(lv_obj_t* obj, Action action) {
     if (action) event(obj, LV_EVENT_LONG_PRESSED, std::move(action));
 }
