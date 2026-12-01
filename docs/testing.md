@@ -27,7 +27,7 @@ Three levels, each with its own executable. Every test prints `ok` or `FAIL` wit
 |---|---|---|---|
 | Unit | `test/host/build/unit_tests` | Pure functions and single classes: dedupe, title parsing, search session, protocol session, JSON parsing, artwork URLs and scaling, backoff, display text, translations | Milliseconds |
 | Integration | `test/host/build/integration_tests` | The whole core, every feature, against the mock server and fake platform: connecting, speaker choice, search, queue, playlists, grouping, setup, settings, reconnecting | Under a second |
-| End-to-end | `test/sim/build/panel_e2e` | The real UI and core, headless, operated by simulated touch: navigation, scrolling, the speaker picker, search by typing and recent searches, playing a favourite and a playlist from a song, seeking, dragging in the queue, the sleep timer, updates, switching language, and the full first-time setup | About a minute |
+| End-to-end | `test/sim/build/panel_e2e` | The real UI and core, headless, operated by simulated touch: navigation, scrolling, the speaker picker, search by typing and recent searches, playing a favourite and a playlist from a song, seeking, dragging in the queue, the song menu, adding to a playlist, the Library tabs, clearing up next, the sleep timer and sleep screen, taps on a gliding list, updates, switching language, and the full first-time setup | About a minute |
 
 The unit and integration tests are built with AddressSanitizer and UndefinedBehaviorSanitizer, so memory errors and undefined behaviour fail them.
 
@@ -54,6 +54,8 @@ TEST(speaker_button_switches_the_speaker) {
 ```
 
 Scenarios named `setup_*` start from a panel that was never set up; `panel_e2e --setup` runs them, because the UI starts only once per process.
+
+`panel_e2e --crawl` presses, and holds, every control on every screen, sheet and settings page (about 600 presses). Run it in a sanitizer build (`-DPANEL_SANITIZE=ON`) to find crashes and memory errors. With `PANEL_CRAWL_COMMANDS=<file>` it also writes every command it sent with its arguments, one per line, to check against the server's `/api-docs/commands.json`. It takes about ten minutes under the sanitizer.
 
 ### Continuous integration
 
