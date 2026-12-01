@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -512,6 +513,100 @@ TEST(a_tap_on_a_gliding_list_does_not_play) {
     CHECK(!last_args("player_queues/play_media").empty());
 }
 
+core::MediaItem yellow() {
+    core::MediaItem t;
+    t.type = core::MediaType::Track;
+    t.item_id = "7";
+    t.provider = "spotify--a1";
+    t.name = "Yellow";
+    t.uri = "spotify://track/7";
+    return t;
+}
+
+int sent(const std::string& command) {
+    const auto& r = g_panel->mock.received;
+    return static_cast<int>(std::count(r.begin(), r.end(), command));
+}
+
+TEST(the_song_menu_plays_next_and_adds_to_the_queue) {
+    core::MediaItem live = yellow();
+    live.item_id = "fix1";
+    live.name = "Fix You";
+    live.uri = "spotify://track/fix1";  // not in the mock catalog, so never queued by other scenarios
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(300);
+    ui::open_track_menu(live);
+    g_panel->run(300);
+    CHECK(tap("Play next"));
+    std::string args = last_args("player_queues/play_media");
+    CHECK(args.find("\"option\":\"next\"") != std::string::npos && args.find("fix1") != std::string::npos);
+    g_panel->run(400);
+    // A song already in the queue: the panel asks before adding it twice.
+    int before = sent("player_queues/play_media");
+    ui::open_track_menu(yellow());
+    g_panel->run(300);
+    CHECK(tap("Add to queue"));
+    g_panel->run(300);
+    CHECK(sent("player_queues/play_media") == before);
+    CHECK(find_text("is already in the queue", true));
+}
+
+TEST(the_song_menu_adds_to_a_playlist) {
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(300);
+    int before = sent("music/playlists/add_playlist_tracks");
+    ui::open_track_menu(yellow());
+    g_panel->run(300);
+    CHECK(tap("Add to playlist"));
+    g_panel->run(300);
+    CHECK(tap("Friday Night Mix"));
+    g_panel->run(400);
+    CHECK(sent("music/playlists/add_playlist_tracks") == before + 1);
+    CHECK(find_text("Added to Friday Night Mix"));
+}
+
+TEST(library_tabs_show_their_lists) {
+    ui::open(ui::ScreenId::Library);
+    g_panel->run(400);
+    CHECK(tap("Albums"));
+    g_panel->run(400);
+    CHECK(find_text("Parachutes"));
+    CHECK(tap("Artists"));
+    g_panel->run(400);
+    CHECK(find_text("Coldplay"));
+    CHECK(tap("Radio"));
+    g_panel->run(400);
+    CHECK(find_text("Radio Paradise"));
+    CHECK(tap("Playlists"));
+    g_panel->run(400);
+    CHECK(find_text("Friday Night Mix"));
+}
+
+TEST(clear_up_next_keeps_the_current_song) {
+    ui::open(ui::ScreenId::Queue);
+    g_panel->run(400);
+    int before = sent("player_queues/delete_item");
+    CHECK(tap("Clear"));
+    g_panel->run(300);
+    CHECK(tap("Clear up next"));
+    g_panel->run(600);
+    CHECK(sent("player_queues/delete_item") > before);
+    CHECK(sent("player_queues/clear") == 0);  // that would stop the song (MA 2.10)
+}
+
+// The sleep screen wakes on any touch, also a finger held down, and the touch presses nothing underneath.
+TEST(the_sleep_screen_wakes_on_any_touch) {
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(300);
+    int plays = sent("player_queues/play_media");
+    ui::show_ambient();
+    g_panel->run(300);
+    CHECK(find_text("Tap anywhere to wake"));
+    press_at({640, 300}, 900);  // held: no tap, still wakes
+    CHECK(!find_text("Tap anywhere to wake"));
+    CHECK(sent("player_queues/play_media") == plays);
+}
+
 // The song changing must not throw the list back to the top while someone is scrolling it.
 TEST(a_detail_list_keeps_its_place_when_the_song_changes) {
     core::MediaItem pl;
@@ -736,8 +831,120 @@ TEST(setup_first_time_reaches_home) {
 
 }  // namespace
 
+// Setup started again after it finished (e.g. another server): the screen shows the new step,
+// not the "all set" page it showed last.
+TEST(setup_again_after_finishing_shows_the_new_step) {
+    g_panel->core->handle(app::cmd::SetupGo{app::SetupStep::Server});
+    g_panel->run(800);
+    CHECK(find_text("Find your music server"));
+    CHECK(!find_text("You're all set"));
+}
+
+// ---- Crawl (--crawl): press, and hold, every control on every screen, sheet and settings page.
+// Finds crashes and memory errors (run it under the PANEL_SANITIZE build) and records every command
+// sent, so they can be checked against the server's API (commands.json).
+
+core::MediaItem item(core::MediaType type, const char* id, const char* name, const char* uri, bool editable = false) {
+    core::MediaItem m;
+    m.type = type;
+    m.item_id = id;
+    m.provider = "library";
+    m.name = name;
+    m.uri = uri;
+    m.editable = editable;
+    return m;
+}
+
+// Every tappable control on screen; the sidebar and the player bar only when `chrome`.
+std::vector<lv_point_t> controls(bool chrome) {
+    std::vector<lv_point_t> out;
+    auto add = [&](lv_obj_t* o) {
+        if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) || !acts(o) || !on_screen(o)) return;
+        lv_point_t c = center(o);
+        // The sidebar and the player bar: the screen's top-level containers that are not a page.
+        lv_obj_t* top = o;
+        while (lv_obj_get_parent(top) && lv_obj_get_parent(top) != lv_screen_active()) top = lv_obj_get_parent(top);
+        bool in_chrome = false;
+        if (lv_obj_get_parent(top) == lv_screen_active()) {
+            lv_area_t a = area(top);
+            in_chrome = (a.x1 == 0 && a.x2 - a.x1 < 300) || (a.y1 >= H - 120 && a.x2 - a.x1 >= W - 1);
+        }
+        if (in_chrome != chrome) return;
+        for (auto& q : out)
+            if (std::abs(q.x - c.x) < 6 && std::abs(q.y - c.y) < 6) return;
+        out.push_back(c);
+    };
+    walk(lv_layer_top(), add);
+    walk(lv_screen_active(), add);
+    return out;
+}
+
+int g_pressed = 0;
+
+void crawl(const char* name, const std::function<void()>& go, bool chrome = false) {
+    go();
+    g_panel->run(600);
+    auto points = controls(chrome);
+    std::printf("    %s: %zu controls\n", name, points.size());
+    for (auto p : points) {
+        for (uint32_t hold : {60u, 700u}) {  // a tap, then a long press
+            go();
+            g_panel->run(250);
+            press_at(p, hold);
+            g_panel->run(350);
+            ++g_pressed;
+            CHECK(lv_obj_get_child_count(lv_screen_active()) > 0);
+        }
+    }
+}
+
+TEST(crawl_every_screen) {
+    using ui::ScreenId;
+    using T = core::MediaType;
+    auto album = item(T::Album, "a1", "Parachutes", "library://album/a1");
+    auto artist = item(T::Artist, "3", "Coldplay", "library://artist/3");
+    auto playlist = item(T::Playlist, "1", "Friday Night Mix", "library://playlist/1", true);
+    auto track = item(T::Track, "7", "Yellow", "spotify://track/7");
+    track.provider = "spotify--a1";
+    auto radio = item(T::Radio, "r2", "Radio Paradise", "library://radio/r2");
+
+    crawl("chrome", [] { ui::open(ScreenId::Home); }, true);
+    crawl("home", [] { ui::open(ScreenId::Home); });
+    crawl("search", [] { ui::open(ScreenId::Search); });
+    crawl("library", [] { ui::open(ScreenId::Library); });
+    // The queue and Now Playing with a playlist playing (a station earlier in the crawl empties Up next).
+    auto play_list = [playlist] { g_panel->core->handle(app::cmd::Play{playlist}); };
+    crawl("queue", [play_list] { play_list(); ui::open(ScreenId::Queue); });
+    crawl("now playing", [play_list] { play_list(); ui::open(ScreenId::NowPlaying); });
+    crawl("album", [album] { ui::open_detail(album); });
+    crawl("artist", [artist] { ui::open_detail(artist); });
+    crawl("playlist", [playlist] { ui::open_detail(playlist); });
+    crawl("speakers", [] { ui::open(ScreenId::Home); ui::open_speakers(); });
+    crawl("volume", [] { ui::open(ScreenId::Home); ui::open_volume(); });
+    crawl("group", [] { ui::open(ScreenId::Home); ui::open_group(g_panel->players ? g_panel->players->selected_id : ""); });
+    crawl("track menu", [track] { ui::open(ScreenId::Home); ui::open_track_menu(track); });
+    crawl("radio menu", [radio] { ui::open(ScreenId::Home); ui::open_track_menu(radio); });
+    crawl("favourite preview", [playlist] { ui::open(ScreenId::Home); ui::open_favourite_preview(playlist); });
+    crawl("ambient", [] { ui::show_ambient(); });
+    for (auto page : {ui::SettingsPage::Appearance, ui::SettingsPage::Display, ui::SettingsPage::Language,
+                      ui::SettingsPage::Wifi, ui::SettingsPage::About, ui::SettingsPage::Server})
+        crawl("settings", [page] { ui::open_settings_page(page); });
+    std::printf("    %d presses\n", g_pressed);
+
+    // Everything sent, for checking against the server's API.
+    if (const char* out = std::getenv("PANEL_CRAWL_COMMANDS")) {
+        if (FILE* f = std::fopen(out, "w")) {
+            auto& m = g_panel->mock;
+            for (size_t i = 0; i < m.received.size() && i < m.received_args.size(); ++i)
+                std::fprintf(f, "%s\t%s\n", m.received[i].c_str(), m.received_args[i].c_str());
+            std::fclose(f);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     bool setup = argc > 1 && !std::strcmp(argv[1], "--setup");
+    bool crawl = argc > 1 && !std::strcmp(argv[1], "--crawl");
     lv_init();
     lv_tick_set_cb([] { return host_now_ms(); });
     lv_display_t* disp = lv_display_create(W, H);
@@ -752,10 +959,14 @@ int main(int argc, char** argv) {
 
     // Scenarios named setup_* need a panel that was never set up; the rest a configured one.
     auto& tests = check::registry();
+    // Scenarios named crawl_* only with --crawl (slow: every control on every screen).
     tests.erase(std::remove_if(tests.begin(), tests.end(),
-                               [setup](const check::Test& t) { return (std::strncmp(t.name, "setup_", 6) == 0) != setup; }),
+                               [setup, crawl](const check::Test& t) {
+                                   return (std::strncmp(t.name, "setup_", 6) == 0) != setup ||
+                                          (std::strncmp(t.name, "crawl_", 6) == 0) != crawl;
+                               }),
                 tests.end());
     Panel panel(setup);
     g_panel = &panel;
-    return check::run_all(setup ? "e2e (setup)" : "e2e");
+    return check::run_all(setup ? "e2e (setup)" : crawl ? "e2e (crawl)" : "e2e");
 }

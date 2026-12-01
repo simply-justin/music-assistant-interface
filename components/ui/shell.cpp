@@ -91,7 +91,7 @@ void show(ScreenId id) {
     kit::close_sheets();
     scr.on_open();
     // Only what changed since it was last shown: rebuilding a screen per tap cost 50–400 ms.
-    uint32_t d = s.dirty[static_cast<size_t>(id)];
+    uint32_t d = s.dirty[static_cast<size_t>(id)] | bit(Topic::Progress);  // the clock moved while hidden
     s.dirty[static_cast<size_t>(id)] = 0;
     if (d & bit(Topic::All)) scr.refresh(Topic::All);
     else
@@ -708,14 +708,17 @@ void show_ambient() {
     lv_obj_t* hint = kit::text(a, tr(i18n::Str::ambient_tap), theme::label(), lv_color_hex(0x4A4A4A));
     lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -40, 32);
     send(app::cmd::SetDimmed{true});
-    kit::on_click(a, [] {
+    // Any touch wakes it (a swipe or a held finger too, not only a clean tap); the overlay takes
+    // that touch, so nothing underneath is pressed.
+    lv_obj_add_event_cb(a, [](lv_event_t*) {
         auto& sh = shell();
+        if (!sh.ambient) return;
         lv_obj_delete_async(sh.ambient);
         sh.ambient = nullptr;
         sh.ambient_clock = nullptr;
         lv_display_trigger_activity(nullptr);
         send(app::cmd::SetDimmed{false});
-    });
+    }, LV_EVENT_PRESSED, nullptr);
 }
 const core::MediaItem& detail_item() { return shell().detail; }
 
@@ -801,12 +804,16 @@ void apply(app::Update update) {
         if (came_up) {
             s.state.ever_connected = true;
             ++s.state.connected_epoch;
-            if (s.current == ScreenId::Boot) return open(ScreenId::Home);
+            if (s.current == ScreenId::Boot) {
+                mark_hidden(Topic::Connection);  // Home may have been built offline
+                return open(ScreenId::Home);
+            }
             screen(s.current).on_open();  // (re)connected: reload what the screen shows
         }
     } else if (auto* sv = std::get_if<std::shared_ptr<const app::SetupView>>(&update)) {
         s.state.setup = *sv;
         bool setting_up = (*sv)->step != app::SetupStep::Finished;
+        mark_hidden(Topic::Setup);  // a Setup screen built before (signed out again) must catch up
         if (setting_up && s.current != ScreenId::Setup) return show(ScreenId::Setup);
         if (!setting_up && s.current == ScreenId::Setup) return open(s.state.connected() ? ScreenId::Home : ScreenId::Boot);
         topic = Topic::Setup;
