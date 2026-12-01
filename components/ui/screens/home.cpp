@@ -58,7 +58,7 @@ private:
     void header() {
         lv_obj_t* h = kit::row(root_, 10);
         lv_obj_set_size(h, lv_pct(100), 48);
-        lv_obj_set_style_margin_bottom(h, 12, 0);  // a little air before the first section
+        lv_obj_set_style_margin_bottom(h, 24, 0);  // air before the first section
         std::time_t now = std::time(nullptr);
         int hour = std::localtime(&now)->tm_hour;
         auto greeting = hour < 12 ? i18n::Str::home_morning : hour < 18 ? i18n::Str::home_afternoon : i18n::Str::home_evening;
