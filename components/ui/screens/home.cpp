@@ -123,7 +123,7 @@ private:
         items.erase(std::remove_if(items.begin(), items.end(), [this](const core::MediaItem& m) { return !keep(m); }), items.end());
         for (size_t i = 0; i < items.size() && i < kPerRow; ++i) {
             const auto& it = items[i];
-            kit::media_card(cards, it, kit::subtitle(it), [it] { open_item(it); }, kCell);
+            kit::media_card(cards, it, "", [it] { open_item(it); }, kCell);  // name only: a calm row of covers
         }
         full_width(cards);
         if (items.empty()) kit::text(cards, tr(i18n::Str::list_empty), theme::meta(), theme::text3());

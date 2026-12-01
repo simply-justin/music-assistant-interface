@@ -202,7 +202,7 @@ private:
         auto finish = [this, on_done] {
             std::string text = lv_textarea_get_text(input_);
             typing_ = false;
-            if (kb_) lv_obj_add_flag(kb_, LV_OBJ_FLAG_HIDDEN);
+            kit::keyboard_show(kb_, false);
             if (!text.empty()) on_done(text);
         };
         kb_ = kit::keyboard(root_, input_, tr(done_key), tr(i18n::Str::key_space), finish);
@@ -215,8 +215,8 @@ private:
     void show_keyboard() {
         typing_ = true;
         lv_obj_add_state(input_, LV_STATE_FOCUSED);
-        lv_obj_remove_flag(kb_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(kb_);
+        kit::keyboard_show(kb_, true);
     }
 
     void welcome() {

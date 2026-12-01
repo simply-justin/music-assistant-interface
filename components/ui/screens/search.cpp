@@ -92,19 +92,21 @@ private:
         lv_obj_add_flag(kb_, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_set_width(kb_, theme::kScreenW - theme::kSideW);
         lv_obj_align(kb_, LV_ALIGN_BOTTOM_MID, 0, 0);
-        show_keyboard(false);
+        kit::keyboard_on_hide(kb_, [this] { typing(false); });  // a press outside put it away
+        lv_obj_add_flag(kb_, LV_OBJ_FLAG_HIDDEN);
+        typing(false);
     }
 
     void show_keyboard(bool on) {
-        if (on) {
-            lv_obj_remove_flag(kb_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_state(input_, LV_STATE_FOCUSED);
-            lv_obj_set_style_pad_bottom(results_, 316, 0);
-        } else {
-            lv_obj_add_flag(kb_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_state(input_, LV_STATE_FOCUSED);
-            lv_obj_set_style_pad_bottom(results_, 24, 0);
-        }
+        kit::keyboard_show(kb_, on);
+        typing(on);
+    }
+
+    // The field's focus and the results' room under the keyboard follow it.
+    void typing(bool on) {
+        if (on) lv_obj_add_state(input_, LV_STATE_FOCUSED);
+        else lv_obj_remove_state(input_, LV_STATE_FOCUSED);
+        lv_obj_set_style_pad_bottom(results_, on ? 316 : 24, 0);
     }
 
     // ---- Results

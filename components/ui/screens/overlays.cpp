@@ -443,6 +443,8 @@ void open_new_playlist(std::optional<core::MediaItem> first_item) {
                                  tr(i18n::Str::key_space), {});
     lv_obj_add_flag(kb, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+    kit::keyboard_show(kb, true);  // slides up with the sheet
 }
 
 void confirm(const std::string& title, const std::string& body, const std::string& keep, const std::string& go,

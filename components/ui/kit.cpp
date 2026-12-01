@@ -1,5 +1,7 @@
 #include "kit.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <vector>
 
@@ -607,7 +609,76 @@ struct Keys {
     Action on_done;
     Layer layer = Layer::Lower;
     std::vector<const char*> lower, upper, symbols;
+    Action on_hide;      // the screen's tidy-up when a press outside put the keyboard away
+    bool shown = true;
 };
+
+// ---- Showing and hiding: a slide up from the bottom edge, and a press outside puts it away.
+
+constexpr int32_t kKeyboardH = 316;
+constexpr uint32_t kSlideMs = 200;
+std::vector<lv_obj_t*> g_keyboards;  // alive
+
+void set_translate_y(void* obj, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(obj), v, 0); }
+
+void slide(lv_obj_t* kb, bool in) {
+    lv_anim_delete(kb, set_translate_y);
+    if (in && lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN)) {
+        set_translate_y(kb, kKeyboardH);  // start below the edge
+        lv_obj_remove_flag(kb, LV_OBJ_FLAG_HIDDEN);
+    }
+    int32_t from = lv_obj_get_style_translate_y(kb, LV_PART_MAIN), to = in ? 0 : kKeyboardH;
+    if (!theme::motion() || from == to) {
+        set_translate_y(kb, to);
+        if (!in) lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, kb);
+    lv_anim_set_exec_cb(&a, set_translate_y);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, kSlideMs * static_cast<uint32_t>(std::abs(to - from)) / kKeyboardH);  // a reversal takes what is left
+    lv_anim_set_path_cb(&a, in ? lv_anim_path_ease_out : lv_anim_path_ease_in);
+    if (!in) lv_anim_set_completed_cb(&a, [](lv_anim_t* an) { lv_obj_add_flag(static_cast<lv_obj_t*>(an->var), LV_OBJ_FLAG_HIDDEN); });
+    lv_anim_start(&a);
+}
+
+bool contains(lv_obj_t* o, const lv_point_t& p) {
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    return p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2;
+}
+
+// Every press, before the pressed object hears of it: one outside a shown keyboard and its field
+// (or the field's own row, e.g. the search bar with its ×) puts that keyboard away.
+void press_anywhere(lv_event_t* e) {
+    lv_point_t p;
+    lv_indev_get_point(static_cast<lv_indev_t*>(lv_event_get_current_target(e)), &p);
+    for (lv_obj_t* kb : std::vector<lv_obj_t*>(g_keyboards)) {
+        auto* k = static_cast<Keys*>(lv_obj_get_user_data(kb));
+        if (!k || !k->shown || lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN) || contains(kb, p) || contains(k->input, p)) continue;
+        lv_obj_t* row = lv_obj_get_parent(k->input);
+        if (row && lv_obj_get_height(row) <= 100 && contains(row, p)) continue;
+        bool on_screen = true;
+        for (lv_obj_t* o = kb; o; o = lv_obj_get_parent(o))
+            if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) on_screen = false;
+        if (!on_screen) continue;  // its screen is not the one shown
+        k->shown = false;
+        slide(kb, false);
+        if (k->on_hide) k->on_hide();
+    }
+}
+
+void watch_presses() {
+    static bool hooked = false;
+    if (hooked) return;
+    for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i)) {
+        if (lv_indev_get_type(i) != LV_INDEV_TYPE_POINTER) continue;
+        lv_indev_add_event_cb(i, press_anywhere, LV_EVENT_PRESSED, nullptr);
+        hooked = true;
+    }
+}
 
 // Relative key widths within a row (LVGL 9 keeps the width in the low 4 bits of the ctrl enum, so
 // 1–15: a larger value spills into the flag bits and hides the key). The top three rows add up to
@@ -642,7 +713,7 @@ void show_layer(lv_obj_t* kb, Keys* k, Layer layer) {
 }  // namespace
 
 lv_obj_t* keyboard(lv_obj_t* parent, lv_obj_t* input, const std::string& done, const std::string& space, Action on_done) {
-    auto* k = new Keys{done, space, input, std::move(on_done), Layer::Lower, {}, {}, {}};
+    auto* k = new Keys{done, space, input, std::move(on_done), Layer::Lower, {}, {}, {}, {}, true};
     const char* g = k->done.c_str();
     const char* sp = k->space.c_str();
     const char* bs = icon::backspace;
@@ -662,8 +733,14 @@ lv_obj_t* keyboard(lv_obj_t* parent, lv_obj_t* input, const std::string& done, c
     // A plain button matrix, not lv_keyboard: lv_keyboard keeps custom maps in one global table
     // shared by every keyboard, so deleting one leaves the others pointing at freed maps.
     lv_obj_t* kb = lv_buttonmatrix_create(parent);
+    lv_obj_set_user_data(kb, k);
+    g_keyboards.push_back(kb);
+    watch_presses();
+    // Touching the field brings a keyboard that was put away back.
+    lv_obj_add_event_cb(input, [](lv_event_t* e) { keyboard_show(static_cast<lv_obj_t*>(lv_event_get_user_data(e)), true); },
+                        LV_EVENT_CLICKED, kb);
     show_layer(kb, k, Layer::Lower);
-    lv_obj_set_size(kb, theme::kScreenW, 316);
+    lv_obj_set_size(kb, theme::kScreenW, kKeyboardH);
     lv_obj_set_style_bg_color(kb, theme::side(), 0);
     lv_obj_set_style_bg_opa(kb, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(kb, 0, 0);
@@ -700,10 +777,25 @@ lv_obj_t* keyboard(lv_obj_t* parent, lv_obj_t* input, const std::string& done, c
         // LVGL still restyles a key that was being pressed after this DELETE event (it clears the
         // pressed state), which re-reads the map: point it at a static one before freeing ours.
         static const char* const kEmpty[] = {""};
-        lv_buttonmatrix_set_map(static_cast<lv_obj_t*>(lv_event_get_target(e)), kEmpty);
+        auto* kb = static_cast<lv_obj_t*>(lv_event_get_target(e));
+        lv_buttonmatrix_set_map(kb, kEmpty);
+        lv_anim_delete(kb, set_translate_y);
+        g_keyboards.erase(std::remove(g_keyboards.begin(), g_keyboards.end(), kb), g_keyboards.end());
+        lv_obj_set_user_data(kb, nullptr);
         delete static_cast<Keys*>(lv_event_get_user_data(e));
     }, LV_EVENT_DELETE, k);
     return kb;
+}
+
+void keyboard_show(lv_obj_t* kb, bool on) {
+    auto* k = kb ? static_cast<Keys*>(lv_obj_get_user_data(kb)) : nullptr;
+    if (!k) return;
+    k->shown = on;
+    slide(kb, on);
+}
+
+void keyboard_on_hide(lv_obj_t* kb, Action on_hide) {
+    if (auto* k = static_cast<Keys*>(lv_obj_get_user_data(kb))) k->on_hide = std::move(on_hide);
 }
 
 lv_obj_t* sheet(int32_t width, Action on_close) {

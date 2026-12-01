@@ -83,6 +83,10 @@ lv_obj_t* toggle(lv_obj_t* parent, bool on, std::function<void(bool)> on_change)
 // On-screen keyboard in the usual tablet layout, typing into `input`. `done` labels the action key
 // at the end of the home row (e.g. "Search", "Join"); `on_done` runs when it is pressed.
 lv_obj_t* keyboard(lv_obj_t* parent, lv_obj_t* input, const std::string& done, const std::string& space, Action on_done);
+// Slides a keyboard in or out (at once with reduced motion). A shown keyboard also slides away by
+// itself when a press lands outside it and its field; `on_hide` then runs (the screen's tidy-up).
+void keyboard_show(lv_obj_t* kb, bool on);
+void keyboard_on_hide(lv_obj_t* kb, Action on_hide);
 
 // A sheet on the top layer: scrim + panel. Tapping the scrim closes it. Returns the panel.
 lv_obj_t* sheet(int32_t width, Action on_close = {});

@@ -382,6 +382,32 @@ TEST(search_key_hides_keyboard_and_field_brings_it_back) {
     tap("Home");
 }
 
+// The keyboard slides up from the bottom edge, and a press anywhere outside it and its field puts
+// it away (here a filter chip, which also does its own job).
+TEST(the_keyboard_slides_in_and_a_press_outside_puts_it_away) {
+    ui::open(ui::ScreenId::Search);
+    g_panel->run(300);
+    lv_obj_t* input = find_type(&lv_textarea_class);
+    CHECK(input);
+    if (!input) return;
+    press_at(center(input), 60);  // press + 150 ms: the slide (200 ms) is still running
+    lv_obj_t* kb = find_type(&lv_buttonmatrix_class);
+    CHECK(kb);
+    if (!kb) return;
+    CHECK(lv_obj_get_style_translate_y(kb, LV_PART_MAIN) > 0);  // on its way up
+    g_panel->run(300);
+    CHECK(lv_obj_get_style_translate_y(kb, LV_PART_MAIN) == 0);  // in place
+    CHECK(tap("Tracks"));
+    g_panel->run(300);
+    CHECK(!find_type(&lv_buttonmatrix_class));  // slid away
+    CHECK(!lv_obj_has_state(input, LV_STATE_FOCUSED));
+    tap("All");
+    press_at(center(input), 60);
+    g_panel->run(300);
+    CHECK(find_type(&lv_buttonmatrix_class));  // the field brings it back
+    tap("Home");
+}
+
 TEST(tapping_a_favourite_plays_it) {
     ui::open(ui::ScreenId::Home);
     g_panel->run(300);
