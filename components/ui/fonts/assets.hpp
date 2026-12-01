@@ -74,6 +74,7 @@ inline constexpr const char* backspace = "\xEE\x82\xAE";
 inline constexpr const char* shift = "\xEE\x94\xAE";
 inline constexpr const char* shift_on = "\xEF\xA3\xA6";
 inline constexpr const char* drag = "\xEE\xAB\xA2";
+inline constexpr const char* history = "\xEE\x86\xA0";
 }  // namespace icon
 
 }  // namespace ui

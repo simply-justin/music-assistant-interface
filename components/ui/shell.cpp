@@ -858,7 +858,7 @@ void apply(app::Update update) {
         s.state.sleep_minutes = st->minutes_left;
         topic = Topic::Sleep;
     } else if (auto* rs = std::get_if<app::RecentSearches>(&update)) {
-        s.state.recent_searches = rs->queries;
+        s.state.recent_searches = rs->entries;
         topic = Topic::Search;
     } else if (auto* uv = std::get_if<app::UpdateView>(&update)) {
         s.state.update = *uv;

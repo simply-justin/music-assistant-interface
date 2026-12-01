@@ -169,6 +169,24 @@ int main(int argc, char** argv) {
     }
     ui::open(ui::ScreenId::NowPlaying);
     shot("02_now_playing");
+    {  // search history: a song, an artist, a station and typed words (Spotify-style rows)
+        auto pick = [&](core::MediaType t, const char* id, const char* prov, const char* name, const char* uri, const char* artist) {
+            core::MediaItem m;
+            m.type = t;
+            m.item_id = id;
+            m.provider = prov;
+            m.name = name;
+            m.uri = uri;
+            if (artist) m.artists = {{"3", "library", artist, "library://artist/3"}};
+            core.handle(app::cmd::SaveRecentItem{m});
+        };
+        core.handle(app::cmd::SaveRecentSearch{"viva la"});
+        pick(core::MediaType::Radio, "r2", "library", "Radio Paradise", "library://radio/r2", nullptr);
+        pick(core::MediaType::Album, "a1", "library", "Parachutes", "library://album/a1", "Coldplay");
+        pick(core::MediaType::Artist, "3", "library", "Coldplay", "library://artist/3", nullptr);
+        pick(core::MediaType::Track, "7", "spotify--a1", "Yellow", "spotify://track/7", "Coldplay");
+        run(300);
+    }
     ui::open(ui::ScreenId::Search);
     shot("03_search_keyboard");
     {  // long query: the field must show its end, not clip it

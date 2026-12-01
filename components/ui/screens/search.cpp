@@ -58,12 +58,7 @@ public:
         // Touching or scrolling the results puts the keyboard away (the field brings it back).
         auto hide = [](lv_event_t* e) { static_cast<Search*>(lv_event_get_user_data(e))->show_keyboard(false); };
         lv_obj_add_event_cb(results_, hide, LV_EVENT_SCROLL_BEGIN, this);
-        // A touch in the results means the search found something: remember it (Recent searches).
-        lv_obj_add_event_cb(results_, [](lv_event_t* e) {
-            auto* self = static_cast<Search*>(lv_event_get_user_data(e));
-            self->show_keyboard(false);
-            self->remember();
-        }, LV_EVENT_PRESSED, this);
+        lv_obj_add_event_cb(results_, hide, LV_EVENT_PRESSED, this);
         build_keyboard(root);
     }
 
@@ -124,13 +119,59 @@ private:
         }
     }
 
+    // Something chosen from the results: it goes to the top of Recent searches (Spotify-style).
+    static void picked(const core::MediaItem& item) { send(app::cmd::SaveRecentItem{item}); }
+
+    // One full-width row of the history: cover (round for artists and stations) or the clock for
+    // typed words, name, what it is, and × to forget it. A tap plays or opens it, or searches again.
+    void recent_row(lv_obj_t* parent, const app::RecentSearch& e) {
+        lv_obj_t* r = kit::row(parent, 16);
+        lv_obj_set_size(r, lv_pct(100), 72);
+        lv_obj_set_style_pad_hor(r, 8, 0);
+        lv_obj_set_style_radius(r, theme::r_control(), 0);
+        lv_obj_set_style_bg_color(r, theme::surface(), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_t* col = nullptr;
+        if (e.item) {
+            const core::MediaItem& it = *e.item;
+            bool round = it.type == core::MediaType::Artist || it.type == core::MediaType::Radio;
+            kit::art(r, it, 56, round ? 28 : theme::r_art());
+            col = kit::column(r, 2);
+            kit::text(col, it.name, theme::body(), theme::text());
+            std::string sub = kit::subtitle(it);
+            if (it.type == core::MediaType::Track) sub = std::string(tr(i18n::Str::type_song)) + (sub.empty() ? "" : " · " + sub);
+            kit::text(col, sub, theme::label(), theme::text2());
+            auto item = it;
+            kit::on_click(r, [item] {
+                picked(item);
+                open_item(item);
+            });
+        } else {
+            lv_obj_t* box = kit::row(r, 0);
+            lv_obj_set_size(box, 56, 56);
+            lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            kit::icon(box, icon::history, 28, theme::text2());
+            col = kit::column(r, 2);
+            kit::text(col, e.query, theme::body(), theme::text());
+            std::string q = e.query;
+            kit::on_click(r, [this, q] {
+                lv_textarea_set_text(input_, q.c_str());  // searches again
+                show_keyboard(false);
+            });
+        }
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_width(col, 1);  // flex decides; long names end in "…"
+        std::string key = e.key();
+        kit::icon_button(r, icon::close, [key] { send(app::cmd::RemoveRecentSearch{key}); }, 56, 22, false, theme::text2());
+    }
+
     void section(const char* title) { kit::text(results_, title, theme::lead(), theme::text()); }
 
     void track_rows(lv_obj_t* parent, const std::vector<core::MediaItem>& tracks, size_t max) {
         for (size_t i = 0; i < tracks.size() && i < max; ++i) {
             const auto& t = tracks[i];
             kit::RowOptions o;
-            o.on_tap = [t] { play(t); };
+            o.on_tap = [t] { picked(t); play(t); };
             o.on_more = [t] { open_track_menu(t); };
             kit::media_row(parent, t, o);
         }
@@ -146,7 +187,7 @@ private:
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         for (size_t i = 0; i < items.size() && i < max; ++i) {
             const auto& it = items[i];
-            kit::media_card(r, it, kit::subtitle(it), [it] { open_item(it); }, it.type == core::MediaType::Artist ? 96 : 112);
+            kit::media_card(r, it, kit::subtitle(it), [it] { picked(it); open_item(it); }, it.type == core::MediaType::Artist ? 96 : 112);
         }
     }
 
@@ -161,12 +202,12 @@ private:
                 return;
             }
             section(tr(i18n::Str::search_recent));
-            lv_obj_t* chips = kit::row(results_, 12);
-            lv_obj_set_width(chips, lv_pct(100));
-            lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
-            lv_obj_set_style_pad_row(chips, 12, 0);
-            for (const auto& q : recent)
-                kit::chip(chips, icon::search, q, false, [this, q] { lv_textarea_set_text(input_, q.c_str()); });
+            lv_obj_t* list = kit::column(results_, 0);
+            lv_obj_set_width(list, lv_pct(100));
+            for (const auto& e : recent) recent_row(list, e);
+            lv_obj_t* clear = kit::button(results_, kit::Button::Secondary, nullptr, tr(i18n::Str::search_recent_clear),
+                                          [] { send(app::cmd::ClearRecentSearches{}); });
+            lv_obj_set_style_margin_top(clear, 12, 0);
             return;
         }
         const auto& r = v->result;
@@ -188,7 +229,7 @@ private:
                 kit::virtual_list(results_, tracks->size(), 72, 0, [tracks](lv_obj_t* list, size_t i) {
                     const auto& t = (*tracks)[i];
                     kit::RowOptions o;
-                    o.on_tap = [t] { play(t); };
+                    o.on_tap = [t] { picked(t); play(t); };
                     o.on_more = [t] { open_track_menu(t); };
                     return kit::media_row(list, t, o);
                 });
@@ -227,9 +268,9 @@ private:
             lv_obj_add_flag(pb, LV_OBJ_FLAG_IGNORE_LAYOUT);
             lv_obj_align(pb, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
             auto t = *r.top;
-            kit::on_click(pb, [t] { play(t); });
+            kit::on_click(pb, [t] { picked(t); play(t); });
             kit::press_scale(card);
-            kit::on_click(card, [t] { open_item(t); });
+            kit::on_click(card, [t] { picked(t); open_item(t); });
         }
         if (!r.tracks.empty()) {
             lv_obj_t* tracks = kit::column(top, 8);

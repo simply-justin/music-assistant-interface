@@ -43,7 +43,13 @@ struct QueueTime {
 
 struct SleepTimerView { int minutes_left = 0; };  // 0 = off
 
-struct RecentSearches { std::vector<std::string> queries; };  // newest first
+// Search history, Spotify-style: what was opened or played from the results, and typed searches.
+struct RecentSearch {
+    std::string query;                   // a typed search, or
+    std::optional<core::MediaItem> item; // something opened or played from the results
+    std::string key() const { return item ? "i:" + item->uri : "q:" + query; }
+};
+struct RecentSearches { std::vector<RecentSearch> entries; };  // newest first
 
 enum class UpdateState : uint8_t { Idle, Checking, UpToDate, Available, Installing, Failed, NoNetwork };
 struct UpdateView {

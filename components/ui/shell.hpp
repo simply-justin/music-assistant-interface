@@ -27,7 +27,7 @@ struct State {
     std::shared_ptr<const app::PanelView> panel;
     bool ever_connected = false;
     uint32_t connected_epoch = 0;  // +1 on every (re)connect: screens reload their lists
-    std::vector<std::string> recent_searches;
+    std::vector<app::RecentSearch> recent_searches;  // newest first
     int sleep_minutes = 0;         // sleep timer, 0 = off
     app::UpdateView update;
     // Hearts tapped here, by uri: shown at once, whatever the (older) snapshot of the item says.

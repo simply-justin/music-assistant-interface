@@ -92,6 +92,7 @@ edit_delete,Delete playlist,Afspeellijst verwijderen
 edit_delete_title,Delete {}?,{} verwijderen?
 edit_delete_body,The playlist is removed from Music Assistant. The songs in it stay in your library.,De afspeellijst wordt uit Music Assistant verwijderd. De nummers blijven in je bibliotheek.
 edit_delete_keep,Cancel,Annuleren
+type_song,Song,Nummer
 type_album,Album,Album
 type_artist,Artist,Artiest
 type_playlist,Playlist,Afspeellijst
@@ -309,6 +310,7 @@ sleep_active,Stops in {} min,Stopt over {} min
 toast_sleep_set,Music stops in {} minutes,De muziek stopt over {} minuten
 toast_sleep_off,Sleep timer off,Slaaptimer uit
 search_recent,Recent searches,Recente zoekopdrachten
+search_recent_clear,Clear recent searches,Wis recente zoekopdrachten
 detail_albums,Albums,Albums
 ota_title,Software update,Software-update
 ota_check,Check for updates,Controleren op updates

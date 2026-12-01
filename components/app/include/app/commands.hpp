@@ -68,6 +68,9 @@ struct PlayQueueIndex { int index; };
 struct SetFavourite { core::MediaItem item; bool on; };
 struct SetLanguage { i18n::Lang lang; };
 struct SaveRecentSearch { std::string text; };                    // the user acted on this search
+struct SaveRecentItem { core::MediaItem item; };                  // opened or played from search results
+struct RemoveRecentSearch { std::string key; };                   // RecentSearch::key() of the entry
+struct ClearRecentSearches {};
 // Lists the UI shows. Adding a list = one enum value + one case in features/browse.cpp.
 enum class BrowseKind : uint8_t {
     Favourites, RecentlyPlayed, LibraryAlbums, LibraryArtists, LibraryTracks, LibraryRadio,
@@ -109,7 +112,7 @@ struct PlayerChanged { std::string player_id; };
 
 using Command = std::variant<cmd::Search, cmd::Play, cmd::AddToQueue, cmd::PlayPause, cmd::Next, cmd::Previous,
                              cmd::Seek, cmd::SetShuffle, cmd::SetRepeat, cmd::SelectPlayer, cmd::SetVolume, cmd::SetGroup, cmd::Ungroup,
-                             cmd::TransferQueue, cmd::SetSleepTimer, cmd::SaveRecentSearch, cmd::CheckUpdate, cmd::InstallUpdate,
+                             cmd::TransferQueue, cmd::SetSleepTimer, cmd::SaveRecentSearch, cmd::SaveRecentItem, cmd::RemoveRecentSearch, cmd::ClearRecentSearches, cmd::CheckUpdate, cmd::InstallUpdate,
                              cmd::ClearUpNext, cmd::RemoveFromQueue, cmd::MoveInQueue, cmd::PlayQueueIndex,
                              cmd::SetFavourite, cmd::SetLanguage, cmd::Browse, cmd::LoadPlaylists, cmd::AddToPlaylist,
                              cmd::CreatePlaylist, cmd::RemoveFromPlaylist, cmd::DeletePlaylist, cmd::SetupGo,

@@ -476,11 +476,66 @@ TEST(recent_searches_are_saved_newest_first_without_duplicates) {
     p.send(app::cmd::SaveRecentSearch{"coldplay"});
     p.send(app::cmd::SaveRecentSearch{"tame impala"});
     p.send(app::cmd::SaveRecentSearch{" Coldplay "});
-    std::vector<std::string> recent;
+    std::vector<app::RecentSearch> recent;
     for (auto& u : p.updates)
-        if (auto* r = std::get_if<app::RecentSearches>(&u)) recent = r->queries;
-    CHECK(recent.size() == 2 && recent[0] == "Coldplay" && recent[1] == "tame impala");
-    CHECK(p.settings.get("recent_searches") == "Coldplay\ntame impala");
+        if (auto* r = std::get_if<app::RecentSearches>(&u)) recent = r->entries;
+    CHECK(recent.size() == 2 && recent[0].query == "Coldplay" && recent[1].query == "tame impala");
+}
+
+// Spotify-style history: what was opened from the results, with typed searches, newest first,
+// each once; it survives a restart, and one entry or all of them can be removed.
+TEST(recent_searches_keep_opened_items_across_a_restart) {
+    MediaItem song;
+    song.type = MediaType::Track;
+    song.item_id = "7";
+    song.provider = "spotify--a1";
+    song.name = "Yellow";
+    song.uri = "spotify://track/7";
+    song.artists = {{"4g", "spotify--a1", "Coldplay", "spotify://artist/4g"}};
+    song.image = core::Image{"https://img/yellow.jpg", "spotify", "", true};
+    MediaItem artist;
+    artist.type = MediaType::Artist;
+    artist.name = "Coldplay";
+    artist.uri = "library://artist/3";
+    app::MemorySettings kept;
+    {
+        Panel p;
+        p.send(app::cmd::SaveRecentSearch{"viva"});
+        p.send(app::cmd::SaveRecentItem{song});
+        p.send(app::cmd::SaveRecentItem{artist});
+        p.send(app::cmd::SaveRecentItem{song});  // again: moves to the top, not twice
+        kept.set("recent_searches", p.settings.get("recent_searches"));
+    }
+    std::string stored = kept.get("recent_searches");
+    Panel q([&](Panel& fresh) { fresh.settings.set("recent_searches", stored); });  // a new start reads it
+    auto entries = [&] {
+        std::vector<app::RecentSearch> r;
+        for (auto& u : q.updates)
+            if (auto* rs = std::get_if<app::RecentSearches>(&u)) r = rs->entries;
+        return r;
+    };
+    auto r = entries();
+    CHECK(r.size() == 3);
+    if (r.size() == 3) {
+        CHECK(r[0].item && r[0].item->name == "Yellow" && r[0].item->type == MediaType::Track);
+        CHECK(r[0].item && r[0].item->artists.size() == 1 && r[0].item->artists[0].name == "Coldplay");
+        CHECK(r[0].item && r[0].item->image && r[0].item->image->path == "https://img/yellow.jpg");
+        CHECK(r[1].item && r[1].item->type == MediaType::Artist);
+        CHECK(!r[2].item && r[2].query == "viva");
+    }
+    q.send(app::cmd::RemoveRecentSearch{"q:viva"});
+    CHECK(entries().size() == 2);
+    q.send(app::cmd::ClearRecentSearches{});
+    CHECK(entries().empty());
+}
+
+// Before the history held items it was plain lines of typed searches: those are kept.
+TEST(recent_searches_read_the_old_format) {
+    Panel p([](Panel& fresh) { fresh.settings.set("recent_searches", "coldplay\ntame impala"); });
+    std::vector<app::RecentSearch> r;
+    for (auto& u : p.updates)
+        if (auto* rs = std::get_if<app::RecentSearches>(&u)) r = rs->entries;
+    CHECK(r.size() == 2 && r[0].query == "coldplay" && r[1].query == "tame impala");
 }
 
 TEST(a_favourite_is_removed_through_its_library_copy) {

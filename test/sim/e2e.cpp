@@ -744,11 +744,17 @@ TEST(search_remembers_what_was_searched) {
     int32_t row_h = (lv_area_get_height(&a) - 32 - 3 * 10) / 4;
     press_at({a.x2 - 80, a.y1 + 16 + row_h + 10 + row_h / 2}, 80);  // the Search key, end of row 2
     g_panel->run(300);
-    CHECK(g_panel->settings.get("recent_searches").rfind("yellow", 0) == 0);  // newest first
+    CHECK(g_panel->settings.get("recent_searches").find("\"q\":\"yellow\"") != std::string::npos);
+    // A song played from the results goes to the top of the history.
+    lv_textarea_set_text(input, "yellow");
+    g_panel->run(1500);
+    CHECK(tap("Yellow"));
     lv_textarea_set_text(input, "");
     g_panel->run(600);
     CHECK(find_text("Recent searches"));
-    CHECK(tap("yellow"));  // the chip searches again
+    CHECK(find_text("Song · Coldplay"));  // the played song, full-width row with its cover
+    CHECK(find_text("Clear recent searches"));
+    CHECK(tap("yellow"));  // the typed search searches again
     CHECK(std::string(lv_textarea_get_text(input)) == "yellow");
     lv_textarea_set_text(input, "");
     g_panel->run(400);
