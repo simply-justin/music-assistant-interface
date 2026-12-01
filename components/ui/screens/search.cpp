@@ -11,7 +11,7 @@ class Search : public Screen {
 public:
     void build(lv_obj_t* root) override {
         lv_obj_set_style_pad_hor(root, theme::kPad, 0);
-        lv_obj_set_style_pad_top(root, 20, 0);
+        lv_obj_set_style_pad_top(root, 40, 0);  // same top margin as Home
         lv_obj_set_style_pad_row(root, 8, 0);
 
         lv_obj_t* field = kit::row(root, 16);

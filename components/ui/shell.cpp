@@ -173,6 +173,24 @@ void build_sidebar() {
     s.nav.clear();
     ScreenId tab = screen(s.current).tab();
 
+    // The mark: three bars, the equalizer motif, drawn here (no image file). Not Music Assistant's logo.
+    lv_obj_t* mark = kit::row(s.side, 0);
+    lv_obj_set_size(mark, lv_pct(100), 56);
+    lv_obj_set_style_pad_left(mark, 14, 0);
+    lv_obj_set_style_margin_bottom(mark, 12, 0);
+    lv_obj_t* bars = kit::row(mark, 3);  // centred in the row; the bars stand on its bottom edge
+    lv_obj_set_height(bars, 24);
+    lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    for (int32_t h : {13, 24, 18}) {
+        lv_obj_t* bar = lv_obj_create(bars);
+        lv_obj_remove_style_all(bar);
+        lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(bar, 5, h);
+        lv_obj_set_style_radius(bar, 1, 0);
+        lv_obj_set_style_bg_color(bar, theme::text(), 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    }
+
     struct Item { ScreenId id; const char* glyph; i18n::Str label; };
     for (const Item& it : {Item{ScreenId::Home, icon::home, i18n::Str::nav_home}, Item{ScreenId::Search, icon::search, i18n::Str::nav_search},
                            Item{ScreenId::Library, icon::library, i18n::Str::nav_library}, Item{ScreenId::Queue, icon::queue, i18n::Str::nav_queue}}) {
