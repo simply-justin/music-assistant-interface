@@ -105,10 +105,7 @@ private:
             lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, n % 4, 1, LV_GRID_ALIGN_STRETCH, n / 4, 1);
             ++n;
         }
-        if (n == 0) {
-            lv_obj_t* hint = kit::text(grid, tr(i18n::Str::home_no_favourites), theme::meta(), theme::text2(), true);
-            lv_obj_set_grid_cell(hint, LV_GRID_ALIGN_START, 0, 4, LV_GRID_ALIGN_CENTER, 0, 2);
-        }
+        if (n == 0) lv_obj_delete(grid);  // no favourites (in this filter): no empty space, no hint
     }
 
     // Recently played (or your playlists if nothing was played yet): one row of equal covers.
@@ -123,7 +120,7 @@ private:
         items.erase(std::remove_if(items.begin(), items.end(), [this](const core::MediaItem& m) { return !keep(m); }), items.end());
         for (size_t i = 0; i < items.size() && i < kPerRow; ++i) {
             const auto& it = items[i];
-            kit::media_card(cards, it, "", [it] { open_item(it); }, kCell);  // name only: a calm row of covers
+            kit::media_card(cards, it, kit::subtitle(it), [it] { open_item(it); }, kCell);
         }
         full_width(cards);
         if (items.empty()) kit::text(cards, tr(i18n::Str::list_empty), theme::meta(), theme::text3());
