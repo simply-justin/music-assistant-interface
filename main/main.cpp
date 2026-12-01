@@ -11,6 +11,7 @@
 #include "board.hpp"
 #include "board_art.hpp"
 #include "bsp/esp-bsp.h"
+#include "bsp/touch.h"
 #include "esp_lv_adapter.h"
 #include "ui/ui.hpp"
 
@@ -144,6 +145,32 @@ void drain_updates(lv_timer_t*) {
     board::art_drain();
 }
 
+// bsp_display_start_with_config with a taller draw strip. The BSP draws 25-row strips: a full
+// screen took 32 strips at ~50 ms. 56-row strips (buffer_height 100 in the panel's portrait
+// rows; 140 KB internal RAM) brought it to ~38 ms and a scroll frame from ~45 to ~33 ms on the
+// device. PSRAM strips were slower (~80 ms); taller internal ones left too little RAM for Wi-Fi.
+bool start_display(bsp_display_cfg_t& cfg) {
+    if (esp_lv_adapter_init(&cfg.lv_adapter_cfg) != ESP_OK || bsp_display_brightness_init() != ESP_OK) return false;
+    esp_lcd_panel_handle_t panel = nullptr;
+    esp_lcd_panel_io_handle_t io = nullptr;
+    if (bsp_display_new(nullptr, &panel, &io) != ESP_OK) return false;
+    esp_lv_adapter_display_config_t d{};
+    d.panel = panel;
+    d.panel_io = io;
+    d.profile.interface = ESP_LV_ADAPTER_PANEL_IF_MIPI_DSI;
+    d.profile.rotation = cfg.rotation;
+    d.profile.hor_res = BSP_LCD_H_RES;
+    d.profile.ver_res = BSP_LCD_V_RES;
+    d.profile.buffer_height = 100;
+    d.tear_avoid_mode = cfg.tear_avoid_mode;
+    lv_display_t* disp = esp_lv_adapter_register_display(&d);
+    esp_lcd_touch_handle_t touch = nullptr;
+    if (!disp || bsp_touch_new(&cfg, &touch) != ESP_OK) return false;
+    esp_lv_adapter_touch_config_t t = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, touch);
+    if (!esp_lv_adapter_register_touch(&t)) return false;
+    return esp_lv_adapter_start() == ESP_OK;
+}
+
 void start_ui() {
     bsp_display_cfg_t cfg{};
     cfg.lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG();
@@ -164,7 +191,7 @@ void start_ui() {
     cfg.touch_flags.mirror_x = 1;
 #endif
     cfg.tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;
-    if (!bsp_display_start_with_config(&cfg)) {
+    if (!start_display(cfg)) {
         ESP_LOGE(TAG, "display did not start");
         return;
     }

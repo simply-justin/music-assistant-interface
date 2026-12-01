@@ -119,6 +119,7 @@ private:
                 lv_obj_set_width(shelf, lv_pct(100));
                 lv_obj_set_flex_align(shelf, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
                 lv_obj_add_flag(shelf, LV_OBJ_FLAG_SCROLLABLE);
+                kit::track_scroll(shelf);
                 lv_obj_set_scroll_dir(shelf, LV_DIR_HOR);
                 lv_obj_set_scrollbar_mode(shelf, LV_SCROLLBAR_MODE_OFF);
                 for (size_t i = 0; i < albums->items.size() && i < 24; ++i) {  // a row, not a catalogue

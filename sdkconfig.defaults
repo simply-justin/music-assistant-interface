@@ -43,3 +43,12 @@ CONFIG_LV_FONT_MONTSERRAT_14=y
 # Over-the-air updates: a new version that doesn't confirm itself (main.cpp, after a minute of
 # running) is rolled back on the next boot.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Drawing speed (esp_lvgl_adapter's recommended settings for the P4): LVGL draws on both cores
+# (two draw threads), caches style lookups, and code and fonts run from PSRAM (200 MHz) instead of
+# the flash (DIO). Measured on the device: a full-screen frame ~60 -> ~50 ms, a scroll frame
+# ~56 -> ~45 ms; the taller draw strip in main.cpp (start_display) takes them to ~38 and ~33 ms.
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+CONFIG_LV_OBJ_STYLE_CACHE=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y

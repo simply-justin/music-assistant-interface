@@ -51,6 +51,14 @@ void shrink_on_press(lv_obj_t* o) {
     lv_obj_set_style_transition(o, &trans, 0);  // animate back too
 }
 
+// A tap that lands while a list is still gliding stops the list; it must not also play a song.
+// LVGL clears its scroll state before the press arrives, so remember when anything last scrolled.
+uint32_t g_scrolled_at = 0;
+bool g_tap_blocked = false;
+constexpr uint32_t kScrollSettleMs = 100;
+
+void pressed(lv_event_t*) { g_tap_blocked = g_scrolled_at && lv_tick_elaps(g_scrolled_at) < kScrollSettleMs; }
+
 void event(lv_obj_t* obj, lv_event_code_t code, Action action) {
     auto* fn = new Action(std::move(action));
     lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
@@ -74,7 +82,16 @@ char provider_letter(const std::string& p) {
 void press_scale(lv_obj_t* obj) { shrink_on_press(obj); }
 
 void on_click(lv_obj_t* obj, Action action) {
-    if (action) event(obj, LV_EVENT_SHORT_CLICKED, std::move(action));
+    if (!action) return;
+    lv_obj_add_event_cb(obj, pressed, LV_EVENT_PRESSED, nullptr);
+    event(obj, LV_EVENT_SHORT_CLICKED, [action = std::move(action)] {
+        if (!g_tap_blocked) action();
+    });
+}
+
+void track_scroll(lv_obj_t* scroller) {
+    // Only a finger's scroll (or its glide) counts; a rebuild putting the list back does not.
+    lv_obj_add_event_cb(scroller, [](lv_event_t*) { if (lv_indev_active()) g_scrolled_at = lv_tick_get() | 1; }, LV_EVENT_SCROLL, nullptr);
 }
 void on_long_press(lv_obj_t* obj, Action action) {
     if (action) event(obj, LV_EVENT_LONG_PRESSED, std::move(action));
@@ -121,6 +138,7 @@ lv_obj_t* scroll_column(lv_obj_t* parent, int32_t gap) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);  // so a drag on empty space still scrolls
     lv_obj_set_scroll_dir(o, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_OFF);
+    track_scroll(o);
     return o;
 }
 
@@ -174,6 +192,7 @@ lv_obj_t* virtual_list(lv_obj_t* parent, size_t count, int32_t row_height, int32
     lv_obj_set_size(end, 1, 1);
     lv_obj_set_pos(end, 0, static_cast<int32_t>(count) * (row_height + gap) + 24);
     lv_obj_set_user_data(list, new VList{count, row_height + gap, std::move(make), {}});
+    track_scroll(list);
     lv_obj_add_event_cb(list, [](lv_event_t* e) { vlist_update(static_cast<lv_obj_t*>(lv_event_get_current_target(e))); },
                         LV_EVENT_SCROLL, nullptr);
     lv_obj_add_event_cb(list, [](lv_event_t* e) { vlist_update(static_cast<lv_obj_t*>(lv_event_get_current_target(e))); },

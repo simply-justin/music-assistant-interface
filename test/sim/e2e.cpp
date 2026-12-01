@@ -471,6 +471,39 @@ TEST(a_reopened_playlist_shows_its_songs_at_once) {
     CHECK(find_text("Viva La Vida (Live in Buenos Aires)"));
 }
 
+// A tap that stops a gliding list only stops it: it must not also play the song under the finger.
+TEST(a_tap_on_a_gliding_list_does_not_play) {
+    core::MediaItem pl;
+    pl.type = core::MediaType::Playlist;
+    pl.item_id = "1";
+    pl.provider = "library";
+    pl.name = "Friday Night Mix";
+    pl.uri = "library://playlist/1";
+    ui::open_detail(pl);
+    g_panel->run(600);
+    g_panel->mock.received.clear();
+    g_panel->mock.received_args.clear();
+    // A quick flick: the list keeps gliding after the finger lifts.
+    g_finger.at = {900, 700};
+    g_finger.down = true;
+    g_panel->run(20);
+    for (int i = 1; i <= 6; ++i) {
+        g_finger.at = {900, 700 - 80 * i};
+        g_panel->run(10);
+    }
+    g_finger.down = false;
+    g_panel->run(40);
+    lv_obj_t* row = find_text("Yellow");
+    CHECK(row);
+    if (row) press_at(center(row), 60);
+    CHECK(last_args("player_queues/play_media").empty());
+    // Once it has stopped, a tap plays as usual.
+    g_panel->run(1500);
+    row = find_text("Yellow");
+    if (row) press_at(center(row), 60);
+    CHECK(!last_args("player_queues/play_media").empty());
+}
+
 // The song changing must not throw the list back to the top while someone is scrolling it.
 TEST(a_detail_list_keeps_its_place_when_the_song_changes) {
     core::MediaItem pl;
