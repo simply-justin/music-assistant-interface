@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
     ui::open(ui::ScreenId::Home);
     ui::show_ambient();
     shot("18_ambient");
-    lv_obj_send_event(lv_obj_get_child(lv_layer_top(), -1), LV_EVENT_SHORT_CLICKED, nullptr);  // wake
+    lv_obj_send_event(lv_obj_get_child(lv_layer_top(), -1), LV_EVENT_PRESSED, nullptr);  // wake (on touch-down)
     run(200);
     ui::open_group("living");
     shot("18b_group");
@@ -308,5 +308,21 @@ int main(int argc, char** argv) {
     ui::apply(std::make_shared<const core::QueueState>());  // nothing playing
     ui::open(ui::ScreenId::Home);
     shot("27_idle_bar");
+
+    // Starting up, then the server gone (new router): recovery screens.
+    core.handle(app::cmd::SetAppearance{app::Appearance{}});
+    ui::apply(app::ConnectionView{backend::Connection::Connecting, {}});
+    ui::open(ui::ScreenId::Boot);
+    shot("28_boot");
+    settings.set("server_url", "ws://bad-old:8095/ws");
+    platform.server_address = "other-host:8095";  // only a different server on the network
+    be->configure(settings.get("server_url"), token);
+    run(122'000);  // was connected: recovery after 2 min (20 s only right after start)
+    shot("29_lost");
+    core.handle(app::cmd::SetupUseServer{"other-host"});
+    shot("30_other_server");
+    core.handle(app::cmd::SetupGo{app::SetupStep::Wifi});
+    run(1'000);
+    shot("31_wifi_lost");
     return 0;
 }

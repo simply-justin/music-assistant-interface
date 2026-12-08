@@ -22,7 +22,7 @@ public:
     void start() override;
     void request(Request req, Done done) override;
     void tick(uint32_t now_ms) override;
-    // Mock rules: url containing "bad" never answers, "old" is an incompatible server, empty
+    // Mock rules: url containing "bad" never answers, "old" is an incompatible server, "other" a different server, empty
     // token → AuthRequired, token "bad" → AuthFailed, "silent" never answers, anything else connects.
     void configure(const std::string& url, const std::string& token) override;
     void reconnect() override { start(); }

@@ -22,6 +22,7 @@ int position(SetupStep s) {
         case SetupStep::Speaker: return 4;
         case SetupStep::Done:
         case SetupStep::Finished: return 5;
+        case SetupStep::Lost: return 2;
     }
     return 0;
 }
@@ -41,15 +42,20 @@ public:
         const app::SetupView* v = state().setup.get();
         if (!v) return;
         if (t == Topic::Players && v->step != SetupStep::Speaker) return;  // keep a field being typed in
+        // Lost: the network search publishes every 30 s; don't take the field away while typing.
+        std::string lost_key = std::to_string(v->checking) + std::to_string(v->other_server) +
+                               std::to_string(v->server_error) + v->address;
+        if (v->step == SetupStep::Lost && shown_step_ == SetupStep::Lost && typing_ && lost_key == lost_key_) return;
+        lost_key_ = lost_key;
         if (v->step != shown_step_) typing_ = false;
         shown_step_ = v->step;
         lv_obj_clean(root_);
         kb_ = input_ = nullptr;
-        rail(position(v->step));
+        if (!v->recovering) rail(position(v->step));
         pane_ = kit::column(root_, 16);
         lv_obj_set_height(pane_, lv_pct(100));
         lv_obj_set_flex_grow(pane_, 1);
-        lv_obj_set_style_pad_hor(pane_, 64, 0);
+        lv_obj_set_style_pad_hor(pane_, v->recovering ? 96 : 64, 0);
         lv_obj_set_style_pad_top(pane_, 64, 0);
         lv_obj_set_style_pad_bottom(pane_, 40, 0);
         switch (v->step) {
@@ -60,6 +66,7 @@ public:
             case SetupStep::SignIn: sign_in(*v); break;
             case SetupStep::Speaker: speaker(); break;
             case SetupStep::Done: done(); break;
+            case SetupStep::Lost: v->other_server ? other_server(*v) : lost(*v); break;
             case SetupStep::Finished: break;
         }
     }
@@ -232,7 +239,11 @@ private:
     }
 
     void wifi(const app::SetupView& v) {
-        header(i18n::Str::setup_wifi_title, i18n::Str::setup_wifi_body);
+        const auto* p = state().panel.get();
+        std::string ssid = p ? p->wifi.ssid : "";
+        if (v.recovering) header(ssid.empty() ? i18n::Str::wifi_lost_title_any : i18n::Str::wifi_lost_title,
+                                 i18n::Str::wifi_lost_body, ssid);
+        else header(i18n::Str::setup_wifi_title, i18n::Str::setup_wifi_body);
         lv_obj_t* c = content();
         lv_obj_t* g = group(c, tr(v.scanning ? i18n::Str::setup_scanning : i18n::Str::setup_networks));
         for (const auto& n : v.networks) {
@@ -245,7 +256,8 @@ private:
             }, n.secure ? icon::lock : nullptr);
         }
         action_row(g, icon::refresh, tr(i18n::Str::setup_scan_again), [] { send(app::cmd::SetupScanWifi{}); });
-        footer(SetupStep::Welcome, {});
+        if (v.recovering) footnote(g, tr(i18n::Str::wifi_lost_after));
+        footer(v.recovering ? SetupStep::Lost : SetupStep::Welcome, {});
     }
 
     void password(const app::SetupView& v) {
@@ -339,6 +351,109 @@ private:
         footer(SetupStep::Server, {});
     }
 
+    // Set up before, but the server stopped answering: what is wrong on the left; on the right the
+    // search on the network and the address to type, like Home Assistant's own app.
+    void lost(const app::SetupView& v) {
+        lv_obj_set_style_pad_top(pane_, 72, 0);
+        lv_obj_t* body = kit::row(pane_, 80);
+        lv_obj_set_width(body, lv_pct(100));
+        lv_obj_set_flex_grow(body, 1);
+        lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+        lv_obj_t* left = kit::column(body, 20);
+        lv_obj_set_width(left, 440);
+        kit::icon(left, icon::warning, 48, theme::warning());
+        lv_obj_t* h = kit::text(left, tr(i18n::Str::lost_title), theme::h1(), theme::text(), true);
+        lv_obj_set_width(h, lv_pct(100));
+        lv_obj_t* b = kit::text(left, tr(i18n::Str::lost_body), theme::lead(), theme::text2(), true);
+        lv_obj_set_width(b, lv_pct(100));
+        lv_obj_t* st = kit::column(left, 0);
+        lv_obj_set_width(st, lv_pct(100));
+        lv_obj_set_style_margin_top(st, 8, 0);
+        const auto* p = state().panel.get();
+        bool wifi = p && p->wifi.connected;
+        status_line(st, wifi ? icon::check : icon::close, wifi ? theme::text() : theme::warning(), tr(i18n::Str::page_wifi),
+                    p ? p->wifi.ssid : "");
+        status_line(st, icon::close, theme::warning(), tr(i18n::Str::settings_server),
+                    i18n::tr(i18n::Str::lost_no_answer, v.known_address));
+        kit::text(left, tr(i18n::Str::lost_retrying), theme::meta(), theme::text3());
+
+        lv_obj_t* right = kit::column(body, 16);
+        lv_obj_set_flex_grow(right, 1);
+        lv_obj_set_width(right, 1);
+        lv_obj_t* g = group(right, tr(i18n::Str::lost_network));
+        bool looking = v.searching;
+        lv_obj_t* r = line(g, 0);
+        lv_obj_set_style_pad_ver(r, 16, 0);
+        if (v.searching) {
+            lv_obj_t* spin = lv_spinner_create(r);
+            lv_obj_set_size(spin, 22, 22);
+            lv_obj_set_style_arc_width(spin, 3, LV_PART_MAIN);
+            lv_obj_set_style_arc_width(spin, 3, LV_PART_INDICATOR);
+            lv_obj_set_style_arc_color(spin, theme::elevated(), LV_PART_MAIN);
+            lv_obj_set_style_arc_color(spin, theme::text(), LV_PART_INDICATOR);
+        } else {
+            kit::icon(r, icon::server, 22, theme::text3());
+        }
+        grow_text(r, tr(looking ? i18n::Str::lost_looking : i18n::Str::lost_not_found),
+                  tr(looking ? i18n::Str::lost_looking_body : i18n::Str::lost_not_found_body));
+        lv_obj_t* label = kit::overline(right, tr(i18n::Str::lost_enter), theme::text3());
+        lv_obj_set_style_pad_left(label, kRowPad, 0);
+        lv_obj_set_style_margin_top(label, 16, 0);
+        lv_obj_set_style_margin_bottom(label, -6, 0);
+        field(right, tr(i18n::Str::setup_address_example), false, i18n::Str::setup_connect_key,
+              [](std::string a) { send(app::cmd::SetupUseServer{a}); });
+        lv_textarea_set_text(input_, v.address.c_str());
+        if (v.checking) {
+            kit::text(right, i18n::tr(i18n::Str::setup_checking, v.address), theme::body(), theme::text2());
+        } else if (v.server_error) {
+            lv_obj_t* e = kit::text(right, tr(v.server_too_old ? i18n::Str::setup_server_old : i18n::Str::setup_server_error),
+                                    theme::body(), theme::danger_text(), true);
+            lv_obj_set_width(e, lv_pct(100));
+        }
+        lv_obj_t* where = kit::text(right, tr(i18n::Str::lost_where), theme::meta(), theme::text3(), true);
+        lv_obj_set_width(where, lv_pct(100));
+
+        lv_obj_t* f = kit::row(pane_, 16);
+        lv_obj_set_width(f, lv_pct(100));
+        kit::button(f, kit::Button::Secondary, icon::wifi, tr(i18n::Str::page_wifi), [] { go(SetupStep::Wifi); });
+        kit::spacer(f);
+        kit::button(f, kit::Button::Primary, icon::refresh, tr(i18n::Str::lost_try_now), [] { send(app::cmd::Reconnect{}); });
+    }
+
+    // A different Music Assistant answered at the typed address.
+    void other_server(const app::SetupView& v) {
+        lv_obj_set_flex_align(pane_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_t* col = kit::column(pane_, 24);
+        lv_obj_set_width(col, lv_pct(100));
+        lv_obj_set_style_max_width(col, 760, 0);
+        kit::icon(col, icon::warning, 48, theme::warning());
+        lv_obj_t* h = kit::text(col, tr(i18n::Str::lost_other_title), theme::h1(), theme::text(), true);
+        lv_obj_set_width(h, lv_pct(100));
+        lv_obj_t* b = kit::text(col, i18n::tr(i18n::Str::lost_other_body, v.address), theme::lead(), theme::text2(), true);
+        lv_obj_set_width(b, lv_pct(100));
+        lv_obj_t* f = kit::row(col, 16);
+        lv_obj_set_width(f, lv_pct(100));
+        lv_obj_set_style_margin_top(f, 16, 0);
+        kit::spacer(f);
+        kit::button(f, kit::Button::Secondary, nullptr, tr(i18n::Str::lost_other_back), [] { go(SetupStep::Lost); });
+        kit::button(f, kit::Button::Primary, nullptr, tr(i18n::Str::lost_other_use), [] { send(app::cmd::SetupUseOtherServer{}); });
+    }
+
+    void status_line(lv_obj_t* parent, const char* glyph, lv_color_t colour, const std::string& label, const std::string& detail) {
+        lv_obj_t* r = kit::row(parent, 14);
+        lv_obj_set_size(r, lv_pct(100), 52);
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_color(r, theme::hairline(), 0);
+        kit::icon(r, glyph, 22, colour);
+        kit::text(r, label, theme::body(), theme::text());
+        kit::spacer(r);
+        lv_obj_t* d = kit::text(r, detail, theme::meta(), theme::text3());
+        lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_max_width(d, 240, 0);
+    }
+
     void speaker() {
         typing_ = false;
         header(i18n::Str::setup_speaker_title, i18n::Str::setup_speaker_body);
@@ -383,6 +498,7 @@ private:
     std::string chosen_ssid_;
     bool typing_ = false;
     SetupStep shown_step_ = SetupStep::Finished;
+    std::string lost_key_;
 };
 
 }  // namespace

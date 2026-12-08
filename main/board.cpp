@@ -25,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "i18n/i18n.hpp"
+#include "lwip/sockets.h"
 #include "mdns.h"
 #include "pairing/pairing.hpp"
 #include "sdkconfig.h"
@@ -267,6 +268,65 @@ void BoardPlatform::wifi_join(const std::string& ssid, const std::string& passwo
     esp_timer_start_once(s_->join_timer, kJoinTimeoutMs * 1000ULL);
 }
 
+// Fallback when mDNS finds nothing (multicast does not always reach this board's Wi-Fi chip):
+// which hosts on our /24 accept a connection on `port`. Blocks ~10 s; run it on its own task.
+// The caller still checks each one is the right Music Assistant (server id).
+// shortcut: /24 only, MA's default port only; upgrade if someone has a bigger subnet or another port.
+static std::vector<std::string> scan_subnet(const std::string& own_ip, uint16_t port) {
+    std::vector<std::string> found;
+    in_addr me{};
+    if (!inet_aton(own_ip.c_str(), &me)) return found;
+    uint32_t self = ntohl(me.s_addr), base = self & 0xFFFFFF00u;
+    constexpr int kBatch = 8;  // sockets at once (CONFIG_LWIP_MAX_SOCKETS leaves room for the rest)
+    for (uint32_t first = 1; first < 255; first += kBatch) {
+        int fds[kBatch];
+        uint32_t hosts[kBatch];
+        bool done[kBatch] = {};
+        int n = 0;
+        for (uint32_t h = first; h < first + kBatch && h < 255; ++h) {
+            if ((base | h) == self) continue;
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) break;
+            fcntl(fd, F_SETFL, O_NONBLOCK);
+            sockaddr_in a{};
+            a.sin_family = AF_INET;
+            a.sin_port = htons(port);
+            a.sin_addr.s_addr = htonl(base | h);
+            connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+            fds[n] = fd;
+            hosts[n++] = base | h;
+        }
+        int64_t end = esp_timer_get_time() + 400'000;  // a LAN host answers well within this
+        for (int left = n; left > 0;) {
+            int64_t rem = end - esp_timer_get_time();
+            if (rem <= 0) break;
+            fd_set w;
+            FD_ZERO(&w);
+            int top = -1;
+            for (int k = 0; k < n; ++k)
+                if (!done[k]) {
+                    FD_SET(fds[k], &w);
+                    top = std::max(top, fds[k]);
+                }
+            timeval tv{0, static_cast<long>(rem)};
+            if (select(top + 1, nullptr, &w, nullptr, &tv) <= 0) break;
+            for (int k = 0; k < n; ++k) {
+                if (done[k] || !FD_ISSET(fds[k], &w)) continue;
+                done[k] = true;
+                --left;
+                int e = 0;
+                socklen_t len = sizeof e;
+                getsockopt(fds[k], SOL_SOCKET, SO_ERROR, &e, &len);
+                if (e != 0) continue;
+                in_addr ip{htonl(hosts[k])};
+                found.push_back(std::string(inet_ntoa(ip)) + ":" + std::to_string(port));
+            }
+        }
+        for (int k = 0; k < n; ++k) close(fds[k]);
+    }
+    return found;
+}
+
 app::WifiStatus BoardPlatform::wifi_status() {
     app::WifiStatus st;
     {
@@ -287,32 +347,51 @@ void BoardPlatform::discover_servers(std::function<void(std::vector<app::ServerC
     struct Job {
         Post post;
         std::function<void(std::vector<app::ServerCandidate>)> done;
+        std::string own_ip;
     };
-    auto* job = new Job{s_->post, std::move(done)};
+    auto* job = new Job{s_->post, std::move(done), wifi_status().ip};
     auto run = [](void* arg) {
         std::unique_ptr<Job> j(static_cast<Job*>(arg));
         std::vector<app::ServerCandidate> out;
         mdns_result_t* results = nullptr;
-        if (mdns_query_ptr("_mass", "_tcp", 3000, 8, &results) == ESP_OK) {
+        esp_err_t err = mdns_query_ptr("_mass", "_tcp", 3000, 8, &results);
+        auto add = [&](const esp_ip4_addr_t& ip4, uint16_t port) {
+            char ip[16];
+            esp_ip4addr_ntoa(&ip4, ip, sizeof ip);
+            std::string address = std::string(ip) + ":" + std::to_string(port);
+            if (std::none_of(out.begin(), out.end(), [&](const auto& c) { return c.address == address; }))
+                out.push_back({"Music Assistant", address});
+        };
+        if (err == ESP_OK) {
             for (mdns_result_t* r = results; r; r = r->next) {
-                for (mdns_ip_addr_t* a = r->addr; a; a = a->next) {
+                bool found = false;
+                for (mdns_ip_addr_t* a = r->addr; a && !found; a = a->next) {
                     if (a->addr.type != ESP_IPADDR_TYPE_V4) continue;
-                    char ip[16];
-                    esp_ip4addr_ntoa(&a->addr.u_addr.ip4, ip, sizeof ip);
-                    std::string address = std::string(ip) + ":" + std::to_string(r->port);
-                    if (std::none_of(out.begin(), out.end(), [&](const auto& c) { return c.address == address; }))
-                        out.push_back({"Music Assistant", address});
-                    break;
+                    add(a->addr.u_addr.ip4, r->port);
+                    found = true;
                 }
+                // The answer often names the host without its address (no A record added): ask for it.
+                esp_ip4_addr_t ip4;
+                if (!found && r->hostname && mdns_query_a(r->hostname, 2000, &ip4) == ESP_OK) {
+                    add(ip4, r->port);
+                    found = true;
+                }
+                ESP_LOGI(TAG, "mdns: %s host=%s port=%u %s", r->instance_name ? r->instance_name : "?",
+                         r->hostname ? r->hostname : "?", r->port, found ? "" : "(no IPv4 address)");
             }
             mdns_query_results_free(results);
+        }
+        ESP_LOGI(TAG, "mdns: _mass._tcp → %d server(s) (%s)", static_cast<int>(out.size()), esp_err_to_name(err));
+        if (out.empty() && !j->own_ip.empty()) {
+            for (auto& a : scan_subnet(j->own_ip, 8095)) out.push_back({"Music Assistant", a});
+            ESP_LOGI(TAG, "scan: port 8095 open on %d host(s)", static_cast<int>(out.size()));
         }
         auto done = std::move(j->done);
         j->post([done, out] { done(out); });
         j.reset();
         vTaskDelete(nullptr);
     };
-    if (xTaskCreate(run, "mdns_query", 4096, job, 3, nullptr) != pdPASS) {
+    if (xTaskCreate(run, "mdns_query", 6144, job, 3, nullptr) != pdPASS) {
         auto d = std::move(job->done);
         delete job;
         s_->post([d] { d({}); });

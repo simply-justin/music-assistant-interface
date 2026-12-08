@@ -1,11 +1,20 @@
 // First-time setup: Wi-Fi → server → sign-in → speaker → done. Saves server_url, token and
 // setup_done. Each step reports its own errors (wrong password, server not found, token rejected).
+// Also recovery after setup: no Music Assistant for 20 s at start (2 min after a drop) → Lost, or
+// the Wi-Fi list when Wi-Fi is down. Lost keeps retrying the old address, looks on the network
+// and tries what it finds (the session refuses another server, so only the same one sticks), and
+// takes a typed address. The saved address only changes once a new one has answered.
+#include <cstdio>
+
 #include "features/features.hpp"
 
 namespace app {
 namespace {
 
 constexpr uint32_t kServerTimeoutMs = 8000;
+constexpr uint32_t kLostAtStartMs = 20'000;   // never connected since start
+constexpr uint32_t kLostAfterDropMs = 120'000;  // was connected: a server restart takes a while
+constexpr uint32_t kSearchEveryMs = 30'000;
 
 // "192.168.1.20", "host:8095" or a full ws:// URL → ws://host:port/ws (MA's default port 8095).
 std::string to_url(std::string a) {
@@ -25,8 +34,15 @@ public:
     }
 
     void on_connection(backend::Connection c) override {
-        if (!view_.checking) return;
         using backend::Connection;
+        bool was = connected_;
+        connected_ = c == Connection::Connected;
+        if (connected_ || was) ok_at_ = ctx_.now_ms;  // the lost timer runs from the drop
+        if (connected_) ever_ok_ = true;
+        if (view_.step == SetupStep::Lost) return lost_connection(c);
+        if (connected_ && view_.recovering && (view_.step == SetupStep::Wifi || view_.step == SetupStep::WifiPassword))
+            return go(SetupStep::Finished);  // Wi-Fi list shown, but the old network came back by itself
+        if (!view_.checking) return;
         if (view_.step == SetupStep::Server && c == Connection::IncompatibleServer) {
             view_.checking = false;
             view_.server_error = view_.server_too_old = true;
@@ -54,8 +70,14 @@ public:
     }
 
     void tick() override {
+        if (view_.step == SetupStep::Finished) return watch();
+        if (view_.step == SetupStep::Lost) lost_tick();
         if (!view_.checking || ctx_.now_ms - check_started_ <= kServerTimeoutMs) return;
         view_.checking = false;
+        if (view_.step == SetupStep::Lost) {
+            view_.server_error = true;
+            restore();
+        }
         if (view_.step == SetupStep::Server) view_.server_error = true;  // "Nothing answered at that address"
         else if (view_.step == SetupStep::SignIn) view_.token_no_answer = true;
         publish();
@@ -73,12 +95,34 @@ public:
             publish();
             ctx_.platform.wifi_join(j->ssid, j->password, [this](WifiResult r) {
                 view_.joining = false;
+                if (r == WifiResult::Ok && view_.recovering) {
+                    ok_at_ = ctx_.now_ms;  // give the server its 20 s on the new network
+                    ever_ok_ = false;
+                    return go(SetupStep::Finished);
+                }
                 if (r == WifiResult::Ok) return go(SetupStep::Server);
                 view_.wifi_error = r;
                 publish();
             });
         } else if (std::holds_alternative<cmd::SetupFindServers>(c)) {
             find_servers();
+        } else if (auto* u = std::get_if<cmd::SetupUseServer>(&c); u && view_.step == SetupStep::Lost) {
+            probing_.clear();
+            candidates_.clear();
+            view_.address = u->address;
+            view_.checking = true;
+            view_.server_error = view_.server_too_old = view_.other_server = false;
+            check_started_ = ctx_.now_ms;
+            publish();
+            ctx_.backend.configure(to_url(u->address), ctx_.settings.get("token"));
+        } else if (std::holds_alternative<cmd::SetupUseOtherServer>(c)) {
+            // A different server: forget the old one's id and sign in there (setup from Sign in on).
+            ctx_.settings.set("server_id", "");
+            ctx_.backend.set_expected_server("");
+            ctx_.settings.set("server_url", to_url(view_.address));
+            view_.other_server = false;
+            ctx_.backend.configure(to_url(view_.address), "");
+            go(SetupStep::SignIn);
         } else if (auto* u = std::get_if<cmd::SetupUseServer>(&c)) {
             view_.address = u->address;
             view_.checking = true;
@@ -96,6 +140,8 @@ public:
         } else if (std::holds_alternative<cmd::SetupFinish>(c)) {
             ctx_.settings.set("setup_done", "1");
             go(SetupStep::Finished);
+        } else if (std::holds_alternative<cmd::Reconnect>(c) && view_.step == SetupStep::Lost) {
+            next_search_ = ctx_.now_ms;  // "Try again now": look on the network again too
         } else if (std::holds_alternative<cmd::SignInAgain>(c)) {
             go(SetupStep::SignIn);  // from Settings › Music Assistant
         }
@@ -106,7 +152,18 @@ public:
 
 private:
     void go(SetupStep step) {
+        if (step == SetupStep::Finished) view_.recovering = false;
+        if (view_.step == SetupStep::Lost && step != SetupStep::Lost) {
+            if (!probing_.empty()) restore();
+            candidates_.clear();
+            view_.checking = view_.other_server = view_.server_error = false;
+        }
         view_.step = step;
+        if (step == SetupStep::Lost) {
+            view_.server_error = view_.server_too_old = view_.other_server = view_.checking = false;
+            view_.servers.clear();
+            next_search_ = ctx_.now_ms;
+        }
         if (step == SetupStep::Wifi && view_.networks.empty()) return scan();
         if (step == SetupStep::Server && view_.servers.empty()) return find_servers();
         if (step == SetupStep::SignIn && view_.pairing_url.empty()) {
@@ -133,8 +190,83 @@ private:
         ctx_.platform.discover_servers([this](std::vector<ServerCandidate> s) {
             view_.servers = std::move(s);
             view_.searching = false;
+            if (view_.step == SetupStep::Lost && !view_.checking) {
+                candidates_.clear();
+                for (const auto& c : view_.servers)
+                    if (c.address != view_.known_address) candidates_.push_back(c.address);
+                try_next();
+            }
             publish();
         });
+    }
+
+    // After setup: has the server (or Wi-Fi) been gone long enough to show the recovery screens?
+    void watch() {
+        if (connected_ || ctx_.now_ms - ok_at_ < (ever_ok_ ? kLostAfterDropMs : kLostAtStartMs)) return;
+        std::string url = ctx_.settings.get("server_url");
+        view_.known_address = url.size() > 8 ? url.substr(5, url.size() - 8) : url;  // ws://host:port/ws → host:port
+        view_.address = view_.known_address;
+        view_.recovering = true;
+        ok_at_ = ctx_.now_ms;  // back on Finished (Wi-Fi joined) → another full wait
+        std::printf("recovery: no server at %s\n", view_.known_address.c_str());
+        go(ctx_.platform.wifi_status().connected ? SetupStep::Lost : SetupStep::Wifi);
+    }
+
+    void lost_tick() {
+        if (!probing_.empty() && ctx_.now_ms - probe_started_ > kServerTimeoutMs) {
+            restore();
+            try_next();
+        }
+        if (view_.checking || view_.searching || !probing_.empty() || ctx_.now_ms < next_search_) return;
+        next_search_ = ctx_.now_ms + kSearchEveryMs;
+        find_servers();
+    }
+
+    void lost_connection(backend::Connection c) {
+        using backend::Connection;
+        if (c == Connection::Connected) {
+            // The old address came back, or a new one answered as the same server: keep that one.
+            std::string address = view_.checking ? view_.address : probing_.empty() ? view_.known_address : probing_;
+            ctx_.settings.set("server_url", to_url(address));
+            std::printf("recovery: connected at %s\n", address.c_str());
+            if (address != view_.known_address)
+                ctx_.publish(Toast{i18n::tr(i18n::Str::lost_moved, address), std::nullopt, {}, false});
+            probing_.clear();
+            return go(SetupStep::Finished);
+        }
+        if (!probing_.empty()) {  // a found server that isn't ours (or won't talk to us): back to the old address
+            if (c == Connection::Connecting || c == Connection::Disconnected) return;
+            restore();
+            return try_next();
+        }
+        if (!view_.checking || c == Connection::Connecting || c == Connection::Disconnected) return;
+        view_.checking = false;
+        if (c == Connection::WrongServer) {
+            view_.other_server = true;
+        } else if (c == Connection::AuthRequired || c == Connection::AuthFailed) {
+            ctx_.settings.set("server_url", to_url(view_.address));  // same server, but the token is gone
+            return go(SetupStep::SignIn);
+        } else {
+            view_.server_error = true;
+            view_.server_too_old = c == Connection::IncompatibleServer;
+        }
+        restore();
+        publish();
+    }
+
+    void try_next() {
+        if (candidates_.empty()) return;
+        probing_ = candidates_.front();
+        candidates_.erase(candidates_.begin());
+        probe_started_ = ctx_.now_ms;
+        std::printf("recovery: trying %s\n", probing_.c_str());
+        ctx_.backend.configure(to_url(probing_), ctx_.settings.get("token"));
+    }
+
+    // Back to the saved address (it keeps retrying there).
+    void restore() {
+        probing_.clear();
+        ctx_.backend.configure(ctx_.settings.get("server_url"), ctx_.settings.get("token"));
     }
 
     void publish() { ctx_.publish(std::make_shared<const SetupView>(view_)); }
@@ -143,6 +275,12 @@ private:
     SetupView view_;
     uint32_t check_started_ = 0;
     std::string pending_token_;
+    bool connected_ = false, ever_ok_ = false;
+    uint32_t ok_at_ = 0;          // last time connected (or start, or Wi-Fi joined)
+    uint32_t next_search_ = 0;
+    std::string probing_;         // Lost: a found address being tried
+    uint32_t probe_started_ = 0;
+    std::vector<std::string> candidates_;
 };
 
 }  // namespace

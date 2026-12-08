@@ -17,16 +17,27 @@ bool in_window(int now, int from, int to) { return from <= to ? now >= from && n
 
 class Panel : public Feature {
 public:
-    explicit Panel(Context& ctx) : ctx_(ctx) { load(); }
+    explicit Panel(Context& ctx) : ctx_(ctx) {
+        load();
+        // "Updated to version x" on the start-up screen, once: the first start on a new version.
+        std::string fw = ctx_.platform.system_info().firmware, last = ctx_.settings.get("last_firmware");
+        view_.just_updated = !last.empty() && last != fw;
+        if (last != fw) ctx_.settings.set("last_firmware", fw);
+    }
 
-    void on_connected() override { load_providers(); }
+    void on_connected() override {
+        apply_and_publish();  // the server address may have just changed (recovery): covers load from it
+        load_providers();
+    }
 
     void on_event(const backend::Event& ev) override {
         if (ev.name == "providers_updated") load_providers();
     }
 
     void tick() override {
-        if (ctx_.now_ms - last_refresh_ < kRefreshMs && last_refresh_ != 0) return;
+        // Every 2 s while Wi-Fi is down, so start-up and recovery screens show it the moment it joins.
+        uint32_t every = view_.wifi.connected ? kRefreshMs : 2'000;
+        if (ctx_.now_ms - last_refresh_ < every && last_refresh_ != 0) return;
         last_refresh_ = ctx_.now_ms ? ctx_.now_ms : 1;
         apply_and_publish();
     }

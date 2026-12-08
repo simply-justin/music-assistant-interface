@@ -129,10 +129,8 @@ ambient_tap,Tap anywhere to wake,Tik ergens om te wekken
 boot_title,Starting up,Opstarten
 boot_body,This usually takes a few seconds.,Dit duurt meestal een paar seconden.
 boot_wifi,Connecting to Wi-Fi,Verbinden met wifi
-boot_wifi_ok,Wi-Fi connected,Wifi verbonden
 boot_server,Connecting to Music Assistant,Verbinden met Music Assistant
 boot_restoring,Restoring,Herstellen
-boot_slow,Taking longer than a minute? Check that the Music Assistant server is switched on.,Duurt het langer dan een minuut? Controleer of de Music Assistant-server aan staat.
 offline_title,Can't reach Music Assistant,Music Assistant niet bereikbaar
 offline_body,Trying again automatically. Your favourites will play as soon as it's back.,Wordt automatisch opnieuw geprobeerd. Je favorieten spelen zodra hij terug is.
 offline_retry,Retry now,Nu opnieuw
@@ -321,3 +319,25 @@ ota_install,Install and restart,Installeren en herstarten
 ota_installing,Installing… {}%,Installeren… {}%
 ota_failed,The update didn't work. The panel keeps its current version.,De update lukte niet. Het scherm houdt de huidige versie.
 ota_no_network,No internet connection,Geen internetverbinding
+lost_title,Can't reach Music Assistant,Music Assistant niet bereikbaar
+lost_body,Nothing answers at the address this panel knows. Got a new router? Then the server probably has a new address.,Op het bekende adres antwoordt niets. Nieuwe router? Dan heeft de server waarschijnlijk een nieuw adres.
+lost_no_answer,{} · no answer,{} · geen antwoord
+lost_retrying,Still trying in the background,Blijft het op de achtergrond proberen
+lost_network,On your network,Op je netwerk
+lost_looking,Looking for Music Assistant…,Music Assistant zoeken…
+lost_looking_body,"If it's the same server, the panel switches by itself.","Is het dezelfde server, dan schakelt het paneel vanzelf over."
+lost_not_found,Not found on your network,Niet gevonden op je netwerk
+lost_not_found_body,The panel looks again every 30 seconds.,Het paneel kijkt elke 30 seconden opnieuw.
+lost_enter,Or enter the new address,Of vul het nieuwe adres in
+lost_where,"Find it in Music Assistant under Settings – About, or in Home Assistant under the Music Assistant app.","Je vindt het in Music Assistant onder Instellingen – Over, of in Home Assistant bij de Music Assistant-app."
+lost_try_now,Try again now,Nu opnieuw proberen
+lost_moved,Music Assistant moved to {}. Connected again.,Music Assistant is verhuisd naar {}. Weer verbonden.
+lost_other_title,A different Music Assistant answered,Er antwoordde een andere Music Assistant
+lost_other_body,"{} is not the server this panel was set up with. Its favourites, playlists and speakers are different, and you'll need to sign in again.","{} is niet de server waarmee dit paneel is ingesteld. Favorieten, afspeellijsten en speakers zijn anders, en je moet opnieuw inloggen."
+lost_other_use,Use this server and sign in,Deze server gebruiken en inloggen
+lost_other_back,Other address,Ander adres
+wifi_lost_title,Can't find {},Kan {} niet vinden
+wifi_lost_body,The Wi-Fi this panel used is gone or its password changed. New router? Pick your new network.,"De wifi van dit paneel is weg of het wachtwoord is veranderd. Nieuwe router? Kies je nieuwe netwerk."
+wifi_lost_after,"After joining, the panel looks for Music Assistant again by itself.","Daarna zoekt het paneel vanzelf weer naar Music Assistant."
+boot_updated,Updated to version {},Bijgewerkt naar versie {}
+wifi_lost_title_any,Can't find your Wi-Fi,Kan je wifi niet vinden

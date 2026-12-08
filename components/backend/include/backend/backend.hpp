@@ -50,6 +50,8 @@ public:
     // Switch server and/or token (setup, "Sign in again"); reconnects. url: "ws://host:port/ws".
     virtual void configure(const std::string& url, const std::string& token) = 0;
     virtual void reconnect() = 0;
+    // The server id to insist on ("" = any): changed when the user switches to another server.
+    virtual void set_expected_server(const std::string& /*server_id*/) {}
 };
 
 }  // namespace backend

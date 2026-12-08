@@ -80,6 +80,9 @@ struct SetupView {
     std::string pairing_url;
     bool token_error = false;
     bool token_no_answer = false;        // the check got no answer (timeout or connection lost)
+    bool recovering = false;             // set up before; Wi-Fi or server lost: no setup rail, no Back to Welcome
+    std::string known_address;           // host:port that stopped answering (Lost)
+    bool other_server = false;           // Lost: a different Music Assistant answered at `address`
 };
 
 struct Provider {
@@ -98,6 +101,7 @@ struct PanelView {
     std::string token_hint;              // last 4 characters only
     std::vector<Provider> providers;     // music services from the server
     std::vector<std::string> source_order;
+    bool just_updated = false;           // first start on a new firmware version
 };
 
 struct PlaylistsView {

@@ -182,6 +182,71 @@ TEST(test_setup_flow) {
     CHECK(view->step == app::SetupStep::Finished && settings.get("setup_done") == "1");
 }
 
+// After setup the server stops answering (new router): the panel finds it again by itself, or
+// takes a typed address, and never saves an address that did not answer.
+TEST(lost_server_is_found_again) {
+    struct Rig {
+        backend::MockBackend mock;
+        app::MemorySettings settings;
+        FakePlatform platform;
+        std::shared_ptr<const app::SetupView> view;
+        std::vector<std::string> toasts;
+        std::unique_ptr<app::App> a;
+        uint32_t now = 0;
+        explicit Rig(const std::string& found) {
+            settings.set("setup_done", "1");
+            settings.set("server_url", "ws://bad-old:8095/ws");
+            settings.set("token", "t");
+            platform.server_address = found;
+            a = std::make_unique<app::App>(mock, settings, platform, [this](app::Update u) {
+                if (auto* v = std::get_if<std::shared_ptr<const app::SetupView>>(&u)) view = *v;
+                if (auto* t = std::get_if<app::Toast>(&u)) toasts.push_back(t->text);
+            });
+            a->start();
+        }
+        void run(uint32_t ms) {
+            for (uint32_t end = now + ms; now <= end; now += 10) {
+                platform.tick(now);
+                a->tick(now);
+            }
+        }
+    };
+    {  // Same server at a new address: switches and saves it, no question asked.
+        Rig r("192.168.2.14:8095");
+        r.run(19'000);
+        CHECK(r.view->step == app::SetupStep::Finished);  // not before 20 s
+        r.run(2'000);
+        CHECK(r.view->step == app::SetupStep::Lost && r.view->recovering && r.view->known_address == "bad-old:8095");
+        r.run(2'000);
+        CHECK(r.view->step == app::SetupStep::Finished && !r.view->recovering);
+        CHECK(r.settings.get("server_url") == "ws://192.168.2.14:8095/ws");
+        CHECK(!r.toasts.empty() && r.toasts.back() == "Music Assistant moved to 192.168.2.14:8095. Connected again.");
+    }
+    {  // Only a different server around: not taken by itself; typed, it asks first.
+        Rig r("other-host:8095");
+        r.run(24'000);
+        CHECK(r.view->step == app::SetupStep::Lost && r.settings.get("server_url") == "ws://bad-old:8095/ws");
+        r.a->handle(app::cmd::SetupUseServer{"bad-typo"});
+        r.run(8'200);
+        CHECK(r.view->server_error && r.settings.get("server_url") == "ws://bad-old:8095/ws");
+        r.a->handle(app::cmd::SetupUseServer{"other-host"});
+        r.run(200);
+        CHECK(r.view->other_server && r.view->step == app::SetupStep::Lost);
+        r.a->handle(app::cmd::SetupUseOtherServer{});
+        r.run(200);
+        CHECK(r.view->step == app::SetupStep::SignIn && r.settings.get("server_url") == "ws://other-host:8095/ws");
+    }
+    {  // Wi-Fi gone: the network list, and back to normal once joined.
+        Rig r("bad-still:8095");
+        r.platform.drop_wifi();
+        r.run(21'000);
+        CHECK(r.view->step == app::SetupStep::Wifi && r.view->recovering);
+        r.a->handle(app::cmd::SetupJoinWifi{"HomeNetwork", "music"});
+        r.run(1'000);
+        CHECK(r.view->step == app::SetupStep::Finished && !r.view->recovering);
+    }
+}
+
 TEST(test_panel_brightness) {
     backend::MockBackend mock;
     app::MemorySettings settings;

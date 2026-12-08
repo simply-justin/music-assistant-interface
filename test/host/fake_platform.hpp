@@ -66,6 +66,7 @@ public:
         later(2100, [done] { done(true); });
     }
     bool restarted = false;
+    void drop_wifi() { wifi_ = {}; }  // the router went away (recovery tests)
     std::string last_pairing_server;
 
 private:

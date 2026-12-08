@@ -130,6 +130,7 @@ void MockBackend::start() {
         if (!listener_.on_connection) return;
         ServerInfo info{"mock", "mock", 65};
         if (url_.find("bad") != std::string::npos) return listener_.on_connection(Connection::Disconnected, {});
+        if (url_.find("other") != std::string::npos) return listener_.on_connection(Connection::WrongServer, info);
         if (url_.find("old") != std::string::npos) {
             info.schema_version = 20;
             return listener_.on_connection(Connection::IncompatibleServer, info);

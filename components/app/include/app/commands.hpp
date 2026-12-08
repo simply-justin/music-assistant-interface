@@ -37,7 +37,8 @@ struct Appearance {
     }
 };
 
-enum class SetupStep : uint8_t { Welcome, Wifi, WifiPassword, Server, SignIn, Speaker, Done, Finished };
+// Lost: set up before, but the server stopped answering (new router, new address).
+enum class SetupStep : uint8_t { Welcome, Wifi, WifiPassword, Server, SignIn, Speaker, Done, Finished, Lost };
 
 }  // namespace app
 
@@ -91,6 +92,7 @@ struct SetupFindServers {};
 struct SetupUseServer { std::string address; };                     // "host[:port]" or ws:// URL
 struct SetupToken { std::string token; };
 struct SetupFinish {};
+struct SetupUseOtherServer {};                                      // Lost: a different server answered; switch and sign in
 
 // This panel (features/panel.cpp).
 struct SetDisplay { DisplaySettings display; };
@@ -117,7 +119,7 @@ using Command = std::variant<cmd::Search, cmd::Play, cmd::AddToQueue, cmd::PlayP
                              cmd::SetFavourite, cmd::SetLanguage, cmd::Browse, cmd::LoadPlaylists, cmd::AddToPlaylist,
                              cmd::CreatePlaylist, cmd::RemoveFromPlaylist, cmd::DeletePlaylist, cmd::SetupGo,
                              cmd::SetupScanWifi, cmd::SetupJoinWifi, cmd::SetupFindServers, cmd::SetupUseServer,
-                             cmd::SetupToken, cmd::SetupFinish, cmd::SetDisplay, cmd::SetDimmed, cmd::SetDiagnostics, cmd::SetAppearance,
+                             cmd::SetupToken, cmd::SetupFinish, cmd::SetupUseOtherServer, cmd::SetDisplay, cmd::SetDimmed, cmd::SetDiagnostics, cmd::SetAppearance,
                              cmd::SetSourceOrder, cmd::Reconnect, cmd::SignInAgain, cmd::RestartPanel, cmd::ResetPanel,
                              cmd::PlayerChanged>;
 

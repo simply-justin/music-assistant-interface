@@ -52,3 +52,6 @@ CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 CONFIG_LV_OBJ_STYLE_CACHE=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
+# Room for the network scan that finds Music Assistant when mDNS does not get through (8 sockets).
+CONFIG_LWIP_MAX_SOCKETS=16
