@@ -4,6 +4,7 @@
 // the Wi-Fi list when Wi-Fi is down. Lost keeps retrying the old address, looks on the network
 // and tries what it finds (the session refuses another server, so only the same one sticks), and
 // takes a typed address. The saved address only changes once a new one has answered.
+#include <algorithm>
 #include <cstdio>
 
 #include "features/features.hpp"
@@ -15,6 +16,7 @@ constexpr uint32_t kServerTimeoutMs = 8000;
 constexpr uint32_t kLostAtStartMs = 20'000;   // never connected since start
 constexpr uint32_t kLostAfterDropMs = 120'000;  // was connected: a server restart takes a while
 constexpr uint32_t kSearchEveryMs = 30'000;
+constexpr uint32_t kWifiLostMs = 45'000;      // no Wi-Fi at all since start
 
 // "192.168.1.20", "host:8095" or a full ws:// URL → ws://host:port/ws (MA's default port 8095).
 std::string to_url(std::string a) {
@@ -202,14 +204,21 @@ private:
 
     // After setup: has the server (or Wi-Fi) been gone long enough to show the recovery screens?
     void watch() {
-        if (connected_ || ctx_.now_ms - ok_at_ < (ever_ok_ ? kLostAfterDropMs : kLostAtStartMs)) return;
+        if (connected_ || ctx_.now_ms - wifi_checked_ < 1000) return;
+        wifi_checked_ = ctx_.now_ms;
+        // The server only gets its 20 s once Wi-Fi is up (joining can take 30 s at start); Wi-Fi itself 45 s.
+        bool wifi = ctx_.platform.wifi_status().connected;
+        if (!wifi) wifi_up_at_ = ctx_.now_ms;
+        uint32_t waited = ctx_.now_ms - std::max(ok_at_, wifi ? wifi_up_at_ : 0u);
+        uint32_t limit = ever_ok_ ? kLostAfterDropMs : wifi ? kLostAtStartMs : kWifiLostMs;
+        if (waited < limit) return;
         std::string url = ctx_.settings.get("server_url");
         view_.known_address = url.size() > 8 ? url.substr(5, url.size() - 8) : url;  // ws://host:port/ws → host:port
         view_.address = view_.known_address;
         view_.recovering = true;
         ok_at_ = ctx_.now_ms;  // back on Finished (Wi-Fi joined) → another full wait
         std::printf("recovery: no server at %s\n", view_.known_address.c_str());
-        go(ctx_.platform.wifi_status().connected ? SetupStep::Lost : SetupStep::Wifi);
+        go(wifi ? SetupStep::Lost : SetupStep::Wifi);
     }
 
     void lost_tick() {
@@ -277,6 +286,8 @@ private:
     std::string pending_token_;
     bool connected_ = false, ever_ok_ = false;
     uint32_t ok_at_ = 0;          // last time connected (or start, or Wi-Fi joined)
+    uint32_t wifi_up_at_ = 0;     // Wi-Fi up since (updated while it is down)
+    uint32_t wifi_checked_ = 0;
     uint32_t next_search_ = 0;
     std::string probing_;         // Lost: a found address being tried
     uint32_t probe_started_ = 0;

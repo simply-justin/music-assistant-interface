@@ -236,10 +236,22 @@ TEST(lost_server_is_found_again) {
         r.run(200);
         CHECK(r.view->step == app::SetupStep::SignIn && r.settings.get("server_url") == "ws://other-host:8095/ws");
     }
+    {  // Slow Wi-Fi at start (27 s on the panel): the server's 20 s start once Wi-Fi is up.
+        Rig r("bad-still:8095");
+        r.platform.drop_wifi();
+        r.run(30'000);
+        r.platform.restore_wifi();
+        r.run(15'000);
+        CHECK(r.view->step == app::SetupStep::Finished);
+        r.run(7'000);
+        CHECK(r.view->step == app::SetupStep::Lost);
+    }
     {  // Wi-Fi gone: the network list, and back to normal once joined.
         Rig r("bad-still:8095");
         r.platform.drop_wifi();
-        r.run(21'000);
+        r.run(44'000);
+        CHECK(r.view->step == app::SetupStep::Finished);  // Wi-Fi gets 45 s
+        r.run(2'000);
         CHECK(r.view->step == app::SetupStep::Wifi && r.view->recovering);
         r.a->handle(app::cmd::SetupJoinWifi{"HomeNetwork", "music"});
         r.run(1'000);

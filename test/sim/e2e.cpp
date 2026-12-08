@@ -345,6 +345,32 @@ TEST(previous_and_next_show_for_every_speaker) {
     close_overlays();
 }
 
+// A stopped speaker keeps its last item in MA's queue (often an old radio station): the bar is empty.
+TEST(a_stopped_speaker_shows_an_empty_player_bar) {
+    auto in_bar = [](const char* text) {  // the player bar is the bottom 96 px
+        bool hit = false;
+        walk(lv_screen_active(), [&](lv_obj_t* o) {
+            if (hit || !lv_obj_check_type(o, &lv_label_class) || !on_screen(o)) return;
+            lv_area_t a;
+            lv_obj_get_coords(o, &a);
+            hit = a.y1 >= 704 && std::string(lv_label_get_text(o)) == text;
+        });
+        return hit;
+    };
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(300);
+    CHECK(in_bar("Viva La Vida"));  // Living Room plays it
+    tap(ui::icon::speaker);
+    tap("Kitchen");  // idle in the mock, same queue item underneath
+    g_panel->run(300);
+    CHECK(!in_bar("Viva La Vida"));
+    tap(ui::icon::speaker);
+    tap("Living Room");
+    close_overlays();
+    g_panel->run(300);
+    CHECK(in_bar("Viva La Vida"));
+}
+
 TEST(search_by_typing_merges_duplicates) {
     CHECK(tap("Search"));
     CHECK(find_type(&lv_buttonmatrix_class));

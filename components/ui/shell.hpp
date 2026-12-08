@@ -41,7 +41,7 @@ struct State {
     static constexpr uint32_t kPendingMs = 8000;
 
     const core::PlayerState* selected() const;
-    std::optional<core::MediaItem> now_playing() const;  // the tapped song, else the queue's current one
+    std::optional<core::MediaItem> now_playing() const;  // the tapped song, else the queue's current one (none when stopped)
     bool playing() const;
     bool connected() const { return connection.state == backend::Connection::Connected; }
     const app::BrowseView* list(app::cmd::BrowseKind kind, const std::string& of_uri = "") const;

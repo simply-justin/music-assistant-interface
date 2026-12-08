@@ -476,6 +476,8 @@ const core::PlayerState* State::selected() const {
 
 std::optional<core::MediaItem> State::now_playing() const {
     if (pending && lv_tick_elaps(pending_at_ms) < kPendingMs) return pending;
+    // A stopped speaker: MA keeps its last item as "current" (often an old radio station); show nothing.
+    if (const core::PlayerState* p = selected(); p && p->state == core::PlaybackState::Idle) return std::nullopt;
     if (queue && queue->current && queue->current->media) return queue->current->media;
     if (queue && queue->current_index >= 0 && static_cast<size_t>(queue->current_index) < queue->items.size() &&
         queue->items[queue->current_index].media)

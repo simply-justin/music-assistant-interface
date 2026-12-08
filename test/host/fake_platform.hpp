@@ -67,6 +67,7 @@ public:
     }
     bool restarted = false;
     void drop_wifi() { wifi_ = {}; }  // the router went away (recovery tests)
+    void restore_wifi() { wifi_ = {true, "HomeNetwork", "192.168.1.42", -48}; }
     std::string last_pairing_server;
 
 private:
