@@ -23,8 +23,8 @@ jobs:
           esp_idf_version: v5.5.6
           target: esp32p4
           # In the container the checkout belongs to another user: without this git describe fails
-          # and the version would not be the tag.
-          command: git config --global --add safe.directory '*' && idf.py build
+          # and the version would not be the tag. Double quotes: the action wraps this in single ones.
+          command: git config --global --add safe.directory "*" && idf.py build
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
