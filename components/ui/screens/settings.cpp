@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "../shell.hpp"
+#include "app/log.hpp"
 
 namespace ui {
 namespace {
@@ -82,6 +83,7 @@ public:
             case SettingsPage::Server: server(pane); break;
             case SettingsPage::Language: language(pane); break;
             case SettingsPage::About: about(pane); break;
+            case SettingsPage::Logs: logs(pane); break;
         }
     }
 
@@ -107,6 +109,7 @@ private:
             {SettingsPage::Server, icon::server, i18n::Str::settings_server},
             {SettingsPage::Language, icon::language, i18n::Str::settings_language},
             {SettingsPage::About, icon::info, i18n::Str::page_about},
+            {SettingsPage::Logs, icon::history, i18n::Str::page_logs},
         };
         for (const auto& c : cats) {
             bool on = settings_page() == c.page;
@@ -151,6 +154,7 @@ private:
             case SettingsPage::Server: return tr(state().connected() ? i18n::Str::home_connected : i18n::Str::home_reconnecting);
             case SettingsPage::Language: return language_label(i18n::language());
             case SettingsPage::About: return pv ? pv->system.firmware : std::string();
+            case SettingsPage::Logs: return tr(i18n::Str::logs_sub);
         }
         return {};
     }
@@ -372,6 +376,22 @@ private:
             kit::on_click(r, [lang] { send(app::cmd::SetLanguage{lang}); });
         }
         footnote(g, tr(i18n::Str::language_hint));
+    }
+
+    // The panel's recent log lines, newest first. One label: 200 rows of widgets would be slow.
+    void logs(lv_obj_t* pane) {
+        lv_obj_t* g = group(pane, {});
+        action_row(g, icon::refresh, tr(i18n::Str::logs_refresh), [this] { kit::later([this] { refresh(Topic::All); }); });
+        auto lines = app::log::recent();
+        std::string text;
+        for (auto it = lines.rbegin(); it != lines.rend(); ++it) text += *it + '\n';
+        if (!text.empty()) text.pop_back();
+        g = group(pane, tr(i18n::Str::page_logs));
+        lv_obj_t* r = line(g, 0);
+        lv_obj_set_style_pad_ver(r, 16, 0);
+        lv_obj_t* t = kit::text(r, text.empty() ? tr(i18n::Str::logs_empty) : text, theme::label(), theme::text2(), true);
+        lv_obj_set_width(t, lv_pct(100));
+        footnote(g, tr(i18n::Str::logs_note));
     }
 
     void about(lv_obj_t* pane) {

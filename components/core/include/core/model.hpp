@@ -7,12 +7,12 @@
 
 namespace core {
 
-enum class MediaType : uint8_t { Track, Album, Artist, Playlist, Radio, Unknown };
+enum class MediaType : uint8_t { Track, Album, Artist, Playlist, Radio, Podcast, Episode, Audiobook, Unknown };
 
 // One provider-side copy of an item (MA `provider_mappings[]`).
 struct ProviderReference {
     std::string item_id;
-    std::string provider_domain;    // e.g. "spotify": drives the grey badge
+    std::string provider_domain;    // e.g. "spotify": drives the source logo
     std::string provider_instance;  // e.g. "spotify--x1y2"
     bool available = true;
     bool in_library = false;
@@ -39,6 +39,7 @@ struct MediaItem {
     std::vector<ProviderReference> mappings;
     std::optional<Image> image;
     bool favorite = false;
+    bool available = true;         // MA's own flag: false when no source can play it any more
     bool editable = false;         // playlists: Music Assistant allows adding/removing songs
     uint32_t duration_s = 0;       // 0 = unknown
     std::vector<ItemRef> artists;  // tracks, albums
@@ -47,16 +48,24 @@ struct MediaItem {
     std::vector<MediaItem> alternatives;
 
     bool in_library() const;
+    // Something can still play it: the item itself, or one of the duplicates merged into it.
+    bool playable() const {
+        if (available) return true;
+        for (const auto& a : alternatives)
+            if (a.available) return true;
+        return false;
+    }
     // Provider shown in the badge: the first available mapping, else `provider`.
     const std::string& badge_provider() const;
 };
 
 struct SearchResult {
-    std::vector<MediaItem> tracks, artists, albums, playlists, radio;
+    std::vector<MediaItem> tracks, artists, albums, playlists, radio, podcasts, audiobooks;
     std::optional<MediaItem> top;  // filled by core::pick_top_result
 
     bool empty() const {
-        return tracks.empty() && artists.empty() && albums.empty() && playlists.empty() && radio.empty();
+        return tracks.empty() && artists.empty() && albums.empty() && playlists.empty() && radio.empty() &&
+               podcasts.empty() && audiobooks.empty();
     }
 };
 

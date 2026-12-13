@@ -18,12 +18,16 @@ public:
             if (guard_.allow("play|" + p->item.uri + (p->context ? "|" + p->context->uri : "") + (p->radio ? "|radio" : ""), ctx_.now_ms)) {
                 // On a paused queue MA resumes the paused song for a moment before switching:
                 // stop it first. Playing already: no extra round trip.
-                if (ctx_.player_paused) ctx_.send(ma::cmd::stop(q));
-                // A song tapped inside an album or playlist plays that list from the song on.
-                if (p->context && !p->context->uri.empty())
-                    ctx_.send(ma::cmd::play_media(q, {p->context->uri}, ma::cmd::PlayOption::Play, p->item.uri, p->radio));
-                else
-                    ctx_.send(ma::cmd::play_media(q, {p->item.uri}, ma::cmd::PlayOption::Play, "", p->radio));
+                auto request = std::make_shared<backend::Request>(p->context && !p->context->uri.empty()
+                    ? ma::cmd::play_media(q, {p->context->uri}, ma::cmd::PlayOption::Play, p->item.uri, p->radio)
+                    : ma::cmd::play_media(q, {p->item.uri}, ma::cmd::PlayOption::Play, "", p->radio));
+                // The server executes requests concurrently: sending stop first is not enough.
+                if (ctx_.player_paused) {
+                    const std::string target = q;
+                    ctx_.send(ma::cmd::stop(q), [this, target, request](backend::Response&&) {
+                        if (ctx_.queue_id == target) ctx_.send(std::move(*request));
+                    });
+                } else ctx_.send(std::move(*request));
             }
         } else if (auto* t = std::get_if<cmd::SetSleepTimer>(&c)) {
             sleep_at_ = t->minutes > 0 ? ctx_.now_ms + static_cast<uint32_t>(t->minutes) * 60'000u : 0;

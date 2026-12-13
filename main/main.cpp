@@ -2,10 +2,13 @@
 // task that owns the App, and two queues between them: commands in (UI -> core) and updates out
 // (core -> UI). An LVGL timer drains the updates and finished artwork on the GUI task.
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <memory>
 #include <variant>
 
 #include "app/app.hpp"
+#include "app/log.hpp"
 #include "backend/ma_client.hpp"
 #include "backend/mock_backend.hpp"
 #include "board.hpp"
@@ -31,6 +34,19 @@
 #include "sdkconfig.h"
 
 namespace {
+
+// Every ESP-IDF log line also goes to Settings → Logs. Small buffer: this runs on whichever task
+// logs, some with small stacks; longer lines are cut there (the serial console still has them).
+vprintf_like_t g_console_vprintf = nullptr;
+int keep_log_line(const char* fmt, va_list args) {
+    char line[128];
+    va_list copy;
+    va_copy(copy, args);
+    std::vsnprintf(line, sizeof line, fmt, copy);
+    va_end(copy);
+    app::log::add(line);
+    return g_console_vprintf(fmt, args);
+}
 
 constexpr const char* TAG = "panel";
 using Job = std::function<void()>;
@@ -219,6 +235,7 @@ void* json_alloc(size_t size) {
 }
 
 extern "C" void app_main() {
+    g_console_vprintf = esp_log_set_vprintf(keep_log_line);
     cJSON_Hooks hooks{json_alloc, free};
     cJSON_InitHooks(&hooks);
     esp_err_t err = nvs_flash_init();

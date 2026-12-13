@@ -1,6 +1,8 @@
 // Unified search: wires core::SearchSession to the backend.
 #include <algorithm>
+#include <cstdio>
 
+#include "app/log.hpp"
 #include "backend/ma_commands.hpp"
 #include "core/search.hpp"
 #include "core/text.hpp"
@@ -9,7 +11,6 @@
 namespace app {
 namespace {
 
-constexpr int kLimitPerType = 25;
 constexpr size_t kMaxRecent = 10;
 constexpr size_t kMaxStored = 3800;  // bytes of JSON in one NVS string
 
@@ -23,6 +24,8 @@ public:
     void on_command(const Command& c) override {
         if (auto* s = std::get_if<cmd::Search>(&c)) {
             if (session_.set_query(s->text, ctx_.now_ms)) publish();
+        } else if (std::holds_alternative<cmd::SearchMore>(c)) {
+            session_.more(ctx_.now_ms);
         } else if (auto* r = std::get_if<cmd::SaveRecentSearch>(&c)) {
             remember(r->text);
         } else if (auto* i = std::get_if<cmd::SaveRecentItem>(&c)) {
@@ -41,13 +44,17 @@ public:
         }
     }
 
+    void on_connected() override { session_.retry(ctx_.now_ms); }
+
     void tick() override {
         auto poll = session_.poll(ctx_.now_ms);
         for (const auto& req : poll.requests) {
             auto gen = req.generation;
             auto stage = req.stage;
             // Not ctx_.send: a failed search shows in the results, not as a toast.
-            ctx_.backend.request(ma::cmd::search(req.query, stage, kLimitPerType), [this, gen, stage](backend::Response&& r) {
+            ctx_.backend.request(ma::cmd::search(req.query, stage, req.limit), [this, gen, stage](backend::Response&& r) {
+                if (!r.ok) log::printf("search %s failed: %s %s\n",
+                    stage == core::SearchStage::Library ? "library" : "full", r.error_code.c_str(), r.details.c_str());
                 bool changed = r.ok ? session_.on_result(gen, stage, ma::parse::search_result(r.result.get()), {}, ctx_.now_ms)
                                     : session_.on_error(gen, stage);
                 if (changed) publish();

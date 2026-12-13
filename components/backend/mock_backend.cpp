@@ -41,6 +41,9 @@ constexpr const char* kCatalog = R"json([
  {"media_type":"playlist","item_id":"p2","provider":"library","name":"Friday Night Mix","uri":"library://playlist/p2","favorite":true,"is_editable":true},
  {"media_type":"track","item_id":"t5","provider":"library","name":"Let It Happen","uri":"library://track/t5","duration":467,
   "artists":[{"item_id":"9","provider":"library","name":"Tame Impala","uri":"library://artist/9"}]},
+ {"media_type":"podcast","item_id":"pc1","provider":"library","name":"The Daily","uri":"library://podcast/pc1"},
+ {"media_type":"audiobook","item_id":"ab1","provider":"library","name":"Dune","uri":"library://audiobook/ab1","duration":75600,
+  "artists":[{"item_id":"20","provider":"library","name":"Frank Herbert","uri":"library://artist/20"}]},
  {"media_type":"radio","item_id":"r1","provider":"tunein--c3","name":"Radio Coldplay","uri":"tunein://radio/r1",
   "provider_mappings":[{"item_id":"r1","provider_domain":"tunein","provider_instance":"tunein--c3","available":true}]}
 ])json";
@@ -57,6 +60,8 @@ const char* list_key(const std::string& media_type) {
     if (media_type == "artist") return "artists";
     if (media_type == "album") return "albums";
     if (media_type == "playlist") return "playlists";
+    if (media_type == "podcast") return "podcasts";
+    if (media_type == "audiobook") return "audiobooks";
     return "radio";
 }
 
@@ -165,6 +170,11 @@ void MockBackend::request(Request req, Done done) {
                    : library_search                 ? latency_.library_ms
                                                     : latency_.full_ms;
     auto response = std::make_shared<Response>(handle(req));
+    if (std::find(fail_commands.begin(), fail_commands.end(), req.command) != fail_commands.end()) {
+        response->ok = false;
+        response->error_code = "999";
+        response->result = nullptr;
+    }
     later(delay, [response, done = std::move(done)] {
         if (done) done(std::move(*response));
     });
@@ -202,7 +212,8 @@ Response MockBackend::handle(const Request& req) {
         std::string query = json_str(args, "search_query");
         bool library_only = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(args, "providers")) > 0;
         r.result.reset(cJSON_CreateObject());
-        for (const char* k : {"tracks", "artists", "albums", "playlists", "radio"}) cJSON_AddArrayToObject(r.result.get(), k);
+        for (const char* k : {"tracks", "artists", "albums", "playlists", "radio", "podcasts", "audiobooks"})
+            cJSON_AddArrayToObject(r.result.get(), k);
         const cJSON* item;
         cJSON_ArrayForEach(item, catalog_.get()) {
             if (library_only && json_str(item, "provider") != "library") continue;
@@ -278,6 +289,13 @@ Response MockBackend::handle(const Request& req) {
             cJSON_ArrayForEach(pm, cJSON_GetObjectItemCaseSensitive(item, "provider_mappings"))
                 if (json_str(pm, "item_id") == id) r.result.reset(cJSON_Duplicate(item, true));
         }
+    } else if (c == "music/podcasts/podcast_episodes") {
+        r.result.reset(cJSON_Parse(R"json([
+          {"media_type":"podcast_episode","item_id":"e2","provider":"library","name":"Tuesday's episode","uri":"library://podcast_episode/e2","duration":1500,
+           "podcast":{"item_id":"pc1","provider":"library","name":"The Daily","uri":"library://podcast/pc1"}},
+          {"media_type":"podcast_episode","item_id":"e1","provider":"library","name":"Monday's episode","uri":"library://podcast_episode/e1","duration":1680,
+           "podcast":{"item_id":"pc1","provider":"library","name":"The Daily","uri":"library://podcast/pc1"}}
+        ])json"));
     } else if (c == "music/artists/artist_albums") {
         r.result.reset(cJSON_CreateArray());
         const cJSON* item;

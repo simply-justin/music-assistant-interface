@@ -52,6 +52,7 @@ backend::Request album_tracks(const core::MediaItem& album);
 backend::Request artist_tracks(const core::MediaItem& artist);
 backend::Request artist_albums(const core::MediaItem& artist);
 backend::Request playlist_tracks(const core::MediaItem& playlist);
+backend::Request podcast_episodes(const core::MediaItem& podcast);
 // Playlists (library ids, i.e. items with provider "library").
 backend::Request playlist_add_tracks(const std::string& playlist_id, const std::vector<std::string>& uris);
 backend::Request playlist_remove_tracks(const std::string& playlist_id, const std::vector<int>& positions);  // 0-based

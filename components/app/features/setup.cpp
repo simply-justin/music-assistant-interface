@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "app/log.hpp"
 #include "features/features.hpp"
 
 namespace app {
@@ -217,7 +218,7 @@ private:
         view_.address = view_.known_address;
         view_.recovering = true;
         ok_at_ = ctx_.now_ms;  // back on Finished (Wi-Fi joined) → another full wait
-        std::printf("recovery: no server at %s\n", view_.known_address.c_str());
+        log::printf("recovery: no server at %s\n", view_.known_address.c_str());
         go(wifi ? SetupStep::Lost : SetupStep::Wifi);
     }
 
@@ -237,7 +238,7 @@ private:
             // The old address came back, or a new one answered as the same server: keep that one.
             std::string address = view_.checking ? view_.address : probing_.empty() ? view_.known_address : probing_;
             ctx_.settings.set("server_url", to_url(address));
-            std::printf("recovery: connected at %s\n", address.c_str());
+            log::printf("recovery: connected at %s\n", address.c_str());
             if (address != view_.known_address)
                 ctx_.publish(Toast{i18n::tr(i18n::Str::lost_moved, address), std::nullopt, {}, false});
             probing_.clear();
@@ -268,7 +269,7 @@ private:
         probing_ = candidates_.front();
         candidates_.erase(candidates_.begin());
         probe_started_ = ctx_.now_ms;
-        std::printf("recovery: trying %s\n", probing_.c_str());
+        log::printf("recovery: trying %s\n", probing_.c_str());
         ctx_.backend.configure(to_url(probing_), ctx_.settings.get("token"));
     }
 

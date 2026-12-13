@@ -34,6 +34,9 @@ struct Toast {
 
 struct LanguageChanged { i18n::Lang lang; };
 
+// A favourite change the server refused: the UI drops its optimistic heart for this item.
+struct FavouriteFailed { std::string uri; };
+
 // The playing song's position, every second: apart from QueueState so the whole queue is not
 // copied (and compared by the UI) just because the clock moved.
 struct QueueTime {
@@ -112,6 +115,6 @@ using Update = std::variant<ConnectionView, std::shared_ptr<const core::SearchVi
                             std::shared_ptr<const core::QueueState>, std::shared_ptr<const PlaylistsView>,
                             std::shared_ptr<const BrowseView>, std::shared_ptr<const SetupView>,
                             std::shared_ptr<const PanelView>, Toast,
-                            LanguageChanged, QueueTime, SleepTimerView, RecentSearches, UpdateView>;
+                            LanguageChanged, FavouriteFailed, QueueTime, SleepTimerView, RecentSearches, UpdateView>;
 
 }  // namespace app

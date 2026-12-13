@@ -43,7 +43,18 @@ public:
     }
 
     void on_command(const Command& c) override {
-        if (std::holds_alternative<cmd::PlayerChanged>(c)) return resolve_queue();
+        if (std::holds_alternative<cmd::PlayerChanged>(c)) {
+            // Never route a tap to the previous speaker while the new queue is resolving.
+            ++generation_;
+            ++resolve_generation_;
+            ctx_.queue_id.clear();
+            queue_ = {};
+            undo_.reset();
+            refresh_at_ = 0;
+            group_.clear();
+            publish();
+            return resolve_queue();
+        }
         const std::string& q = ctx_.queue_id;
         if (q.empty()) return;
         if (auto* a = std::get_if<cmd::AddToQueue>(&c)) {
@@ -127,8 +138,9 @@ private:
     void resolve_queue() {
         std::string player = ctx_.player_id;
         if (player.empty()) return;
-        ctx_.send(ma::cmd::active_queue(player), [this, player](backend::Response&& r) {
-            if (player != ctx_.player_id) return;  // player changed meanwhile
+        const auto gen = ++resolve_generation_;
+        ctx_.send(ma::cmd::active_queue(player), [this, player, gen](backend::Response&& r) {
+            if (player != ctx_.player_id || gen != resolve_generation_) return;  // player changed meanwhile
             bool has_queue = cJSON_IsObject(r.result.get());
             std::string q = has_queue ? backend::json_str(r.result.get(), "queue_id") : player;
             if (q != ctx_.queue_id) queue_ = core::QueueState{};
@@ -183,6 +195,7 @@ private:
     };
     std::optional<Undo> undo_;
     uint32_t refresh_at_ = 0;  // debounced refresh due (0 = none)
+    uint32_t resolve_generation_ = 0;
     uint32_t generation_ = 0;  // newest refresh; older pages are dropped
 
     Context& ctx_;

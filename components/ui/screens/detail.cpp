@@ -20,6 +20,7 @@ public:
     void on_open() override {
         editing_ = false;
         const auto& item = detail_item();
+        if (item.type == core::MediaType::Audiobook) return;  // one item: nothing to list
         send(app::cmd::Browse{kind(item), item});
         if (item.type == core::MediaType::Artist) send(app::cmd::Browse{Kind::ArtistAlbums, item});
     }
@@ -37,6 +38,7 @@ private:
         switch (item.type) {
             case core::MediaType::Album: return Kind::AlbumTracks;
             case core::MediaType::Artist: return Kind::ArtistTracks;
+            case core::MediaType::Podcast: return Kind::PodcastEpisodes;
             default: return Kind::PlaylistTracks;
         }
     }
@@ -65,12 +67,18 @@ private:
         kit::art(left, item, 300, theme::r_art());
         lv_obj_t* info = kit::column(left, 8);
         lv_obj_set_width(info, 300);
-        i18n::Str type = item.type == core::MediaType::Album ? i18n::Str::type_album
-                       : item.type == core::MediaType::Artist ? i18n::Str::type_artist
-                                                              : i18n::Str::type_playlist;
+        i18n::Str type = item.type == core::MediaType::Album     ? i18n::Str::type_album
+                       : item.type == core::MediaType::Artist    ? i18n::Str::type_artist
+                       : item.type == core::MediaType::Podcast   ? i18n::Str::type_podcast
+                       : item.type == core::MediaType::Audiobook ? i18n::Str::type_audiobook
+                                                                 : i18n::Str::type_playlist;
         kit::overline(info, tr(type));
         kit::text(info, item.name, theme::h1(), theme::text(), true);
-        if (track_count)
+        if (item.type == core::MediaType::Audiobook && !kit::subtitle(item).empty())
+            kit::text(info, kit::subtitle(item), theme::body(), theme::text2());  // the author
+        if (track_count && item.type == core::MediaType::Podcast)
+            kit::text(info, i18n::tr(i18n::Str::count_episodes, std::to_string(track_count)), theme::body(), theme::text2());
+        else if (track_count)
             kit::text(info, songs(track_count) + " · " + total_duration(total), theme::body(), theme::text2());
 
         lv_obj_t* right = kit::column(body, 16);
@@ -93,8 +101,11 @@ private:
                 kit::later([this] { rebuild(); });
             });
         } else {
-            kit::button(actions, kit::Button::Primary, icon::play, tr(i18n::Str::detail_play), [item] { play(item); });
-            kit::button(actions, kit::Button::Secondary, icon::shuffle, tr(i18n::Str::queue_shuffle), [item] {
+            // Podcasts: episodes are played one by one from the list; no shuffle for spoken word.
+            bool spoken = item.type == core::MediaType::Podcast || item.type == core::MediaType::Audiobook;
+            if (item.type != core::MediaType::Podcast)
+                kit::button(actions, kit::Button::Primary, icon::play, tr(i18n::Str::detail_play), [item] { play(item); });
+            if (!spoken) kit::button(actions, kit::Button::Secondary, icon::shuffle, tr(i18n::Str::queue_shuffle), [item] {
                 send(app::cmd::SetShuffle{true});
                 play(item);
             });
@@ -129,6 +140,12 @@ private:
             }
         }
 
+        if (item.type == core::MediaType::Audiobook) return;  // Music Assistant resumes where it was left: no list
+        if (tracks.empty() && list && list->failed) {
+            kit::text(right, tr(i18n::Str::list_failed), theme::lead(), theme::text2());
+            kit::button(right, kit::Button::Secondary, icon::refresh, tr(i18n::Str::list_try_again), [this] { on_open(); });
+            return;
+        }
         if (tracks.empty()) {
             kit::text(right, tr(list && !list->loading ? i18n::Str::list_empty : i18n::Str::list_loading), theme::lead(), theme::text2());
             return;

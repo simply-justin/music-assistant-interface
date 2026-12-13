@@ -56,7 +56,7 @@ lv_obj_t* back_chip(lv_obj_t* parent, const std::string& label, Action action);
 // `bg`: the colour behind it, used to pre-round the corners.
 lv_obj_t* art(lv_obj_t* parent, const core::MediaItem& item, int32_t size, int32_t radius, lv_color_t bg = theme::bg(),
               std::function<void(uint32_t)> on_ready = {});
-lv_obj_t* badge(lv_obj_t* parent, const std::string& provider);  // 20 px grey letter
+lv_obj_t* badge(lv_obj_t* parent, const std::string& provider);  // 20 px provider logo; library/generic icon fallback
 lv_obj_t* tag(lv_obj_t* parent, const std::string& s, lv_color_t colour = theme::text2());
 
 // Long list with fixed-height rows: only the rows in view (+ a few spare) exist as LVGL objects;

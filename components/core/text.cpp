@@ -153,4 +153,25 @@ TitleParts split_title(std::string_view title, std::string_view version) {
     return {normalize(base), std::move(markers)};
 }
 
+bool version_newer(std::string_view published, std::string_view current) {
+    struct V { int part[3] = {}; bool ahead = false; };  // ahead: commits past the tag
+    auto parse = [](std::string_view s, V& v) {
+        if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.remove_prefix(1);
+        size_t i = 0;
+        for (int n = 0; n < 3; ++n) {
+            if (n && (i >= s.size() || s[i++] != '.')) return false;
+            if (i >= s.size() || !std::isdigit(static_cast<unsigned char>(s[i]))) return false;
+            for (; i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])); ++i)
+                v.part[n] = v.part[n] * 10 + (s[i] - '0');
+        }
+        v.ahead = i < s.size() && s[i] == '-';
+        return true;
+    };
+    V p, c;
+    if (!parse(published, p) || !parse(current, c)) return published != current;
+    for (int n = 0; n < 3; ++n)
+        if (p.part[n] != c.part[n]) return p.part[n] > c.part[n];
+    return false;  // same release, or a build made after it
+}
+
 }  // namespace core

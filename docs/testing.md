@@ -112,7 +112,7 @@ Use the simulator with mock data unless a step says otherwise.
 - [ ] After a search, the empty field shows **Recent searches**; a chip searches again.
 
 - [ ] While typing, library results appear first with "From your library, still searching everywhere…", then the full results.
-- [ ] A recording available from several sources shows once, with a "+2 sources" tag. The grey letter shows where it will play from.
+- [ ] A recording available from several sources shows once, with a "+2 sources" tag. The source logo shows where it will play from.
 - [ ] Chips filter by media type, never by service.
 - [ ] **123** and **ABC** switch the keyboard layout.
 - [ ] The **…** menu on a song offers Play now, Play next, Add to queue, Add to playlist, Favourite and Play from.

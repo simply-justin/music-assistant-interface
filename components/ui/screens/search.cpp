@@ -5,7 +5,7 @@
 namespace ui {
 namespace {
 
-enum class Filter : uint8_t { All, Tracks, Artists, Albums, Playlists, Radio };
+enum class Filter : uint8_t { All, Tracks, Artists, Albums, Playlists, Radio, Podcasts, Audiobooks };
 
 class Search : public Screen {
 public:
@@ -110,7 +110,8 @@ private:
         struct C { Filter f; i18n::Str s; };
         for (C c : {C{Filter::All, i18n::Str::filter_all}, C{Filter::Tracks, i18n::Str::filter_tracks},
                     C{Filter::Artists, i18n::Str::filter_artists}, C{Filter::Albums, i18n::Str::filter_albums},
-                    C{Filter::Playlists, i18n::Str::filter_playlists}, C{Filter::Radio, i18n::Str::filter_radio}}) {
+                    C{Filter::Playlists, i18n::Str::filter_playlists}, C{Filter::Radio, i18n::Str::filter_radio},
+                    C{Filter::Podcasts, i18n::Str::filter_podcasts}, C{Filter::Audiobooks, i18n::Str::filter_audiobooks}}) {
             Filter f = c.f;
             kit::tab(chips_, tr(c.s), filter_ == f, [this, f] {
                 filter_ = f;
@@ -223,10 +224,26 @@ private:
         }
 
         constexpr size_t kAll = 300;  // cards are capped; long track lists are windowed
+        // shortcut: "may have more" is guessed from the list length (merging duplicates shortens it);
+        // ask the server for a total if this offers the button too often or too rarely.
+        auto may_have_more = [v](size_t n) {
+            return v->status == core::SearchStatus::Done && v->limit < core::SearchSession::kMoreLimit &&
+                   n >= static_cast<size_t>(v->limit) * 4 / 5;
+        };
+        auto show_more = [](lv_obj_t* parent) {
+            return kit::button(parent, kit::Button::Secondary, nullptr, tr(i18n::Str::search_show_more),
+                               [] { send(app::cmd::SearchMore{}); });
+        };
+        auto cards = [&](const std::vector<core::MediaItem>& items) {
+            card_row(items, kAll, true);
+            if (may_have_more(items.size())) show_more(results_);
+        };
         switch (filter_) {
             case Filter::Tracks: {
                 auto tracks = std::make_shared<std::vector<core::MediaItem>>(r.tracks);
-                kit::virtual_list(results_, tracks->size(), 72, 0, [tracks](lv_obj_t* list, size_t i) {
+                bool more = may_have_more(tracks->size());
+                kit::virtual_list(results_, tracks->size() + (more ? 1 : 0), 72, 0, [tracks, show_more](lv_obj_t* list, size_t i) {
+                    if (i == tracks->size()) return show_more(list);  // the last row: more results
                     const auto& t = (*tracks)[i];
                     kit::RowOptions o;
                     o.on_tap = [t] { picked(t); play(t); };
@@ -235,10 +252,12 @@ private:
                 });
                 return;
             }
-            case Filter::Artists: card_row(r.artists, kAll, true); return;
-            case Filter::Albums: card_row(r.albums, kAll, true); return;
-            case Filter::Playlists: card_row(r.playlists, kAll, true); return;
-            case Filter::Radio: card_row(r.radio, kAll, true); return;
+            case Filter::Artists: cards(r.artists); return;
+            case Filter::Albums: cards(r.albums); return;
+            case Filter::Playlists: cards(r.playlists); return;
+            case Filter::Radio: cards(r.radio); return;
+            case Filter::Podcasts: cards(r.podcasts); return;
+            case Filter::Audiobooks: cards(r.audiobooks); return;
             case Filter::All: break;
         }
 
@@ -285,6 +304,8 @@ private:
         if (!albums_playlists.empty()) { section(tr(i18n::Str::search_albums_playlists)); card_row(albums_playlists, 6, false); }
         if (!r.artists.empty()) { section(tr(i18n::Str::filter_artists)); card_row(r.artists, 6, false); }
         if (!r.radio.empty()) { section(tr(i18n::Str::filter_radio)); card_row(r.radio, 6, false); }
+        if (!r.podcasts.empty()) { section(tr(i18n::Str::filter_podcasts)); card_row(r.podcasts, 6, false); }
+        if (!r.audiobooks.empty()) { section(tr(i18n::Str::filter_audiobooks)); card_row(r.audiobooks, 6, false); }
     }
 
     lv_obj_t *input_ = nullptr, *chips_ = nullptr, *status_ = nullptr, *results_ = nullptr, *kb_ = nullptr;

@@ -46,6 +46,7 @@ namespace app {
 namespace cmd {
 
 struct Search { std::string text; };                 // every keystroke; debounced in core
+struct SearchMore {};                                // "Show more results": the same query, longer lists
 // Play now. `context`: the album or playlist the song was tapped in, so the rest follows it.
 // `radio`: Music Assistant's radio mode, endless similar songs after it.
 struct Play { core::MediaItem item; std::optional<core::MediaItem> context = {}; bool radio = false; };
@@ -76,6 +77,7 @@ struct ClearRecentSearches {};
 enum class BrowseKind : uint8_t {
     Favourites, RecentlyPlayed, LibraryAlbums, LibraryArtists, LibraryTracks, LibraryRadio,
     AlbumTracks, ArtistTracks, ArtistAlbums, PlaylistTracks,
+    LibraryPodcasts, LibraryAudiobooks, PodcastEpisodes,  // appended: the values are stored as keys
 };
 struct Browse { BrowseKind kind; core::MediaItem of; };             // `of`: the album/artist/playlist
 struct LoadPlaylists {};                                             // library playlists for Home + picker
@@ -112,7 +114,7 @@ struct PlayerChanged { std::string player_id; };
 
 }  // namespace cmd
 
-using Command = std::variant<cmd::Search, cmd::Play, cmd::AddToQueue, cmd::PlayPause, cmd::Next, cmd::Previous,
+using Command = std::variant<cmd::Search, cmd::SearchMore, cmd::Play, cmd::AddToQueue, cmd::PlayPause, cmd::Next, cmd::Previous,
                              cmd::Seek, cmd::SetShuffle, cmd::SetRepeat, cmd::SelectPlayer, cmd::SetVolume, cmd::SetGroup, cmd::Ungroup,
                              cmd::TransferQueue, cmd::SetSleepTimer, cmd::SaveRecentSearch, cmd::SaveRecentItem, cmd::RemoveRecentSearch, cmd::ClearRecentSearches, cmd::CheckUpdate, cmd::InstallUpdate,
                              cmd::ClearUpNext, cmd::RemoveFromQueue, cmd::MoveInQueue, cmd::PlayQueueIndex,

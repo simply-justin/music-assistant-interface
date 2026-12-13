@@ -11,6 +11,12 @@ toast_undo,Undo,Ongedaan maken
 toast_favourite_added,Added to favourites,Toegevoegd aan favorieten
 toast_favourite_removed,Removed from favourites,Verwijderd uit favorieten
 toast_command_failed,That didn't work. Try again.,Dat lukte niet. Probeer opnieuw.
+err_busy,The music service is busy. Try again in a few minutes.,De muziekdienst is even druk. Probeer het over een paar minuten opnieuw.
+err_unavailable,This isn't available to play,Dit is niet beschikbaar om af te spelen
+err_speaker,The speaker isn't responding,De speaker reageert niet
+err_sign_in,Sign in to the music service again in Music Assistant,Log opnieuw in bij de muziekdienst in Music Assistant
+err_source_offline,That music service is offline,Die muziekdienst is offline
+err_permission,Music Assistant doesn't allow this for your account,Music Assistant staat dit niet toe voor jouw account
 toast_added_to_playlist,Added to {},Toegevoegd aan {}
 toast_playlist_created,Playlist {} created,Afspeellijst {} gemaakt
 toast_playlist_deleted,Playlist deleted,Afspeellijst verwijderd
@@ -32,6 +38,9 @@ home_your_playlists,Your playlists,Je afspeellijsten
 home_see_all,See all,Alles
 list_empty,Nothing here yet,Hier staat nog niets
 list_loading,Loading…,Laden…
+list_failed,Couldn't load this,Kon dit niet laden
+list_try_again,Try again,Opnieuw proberen
+search_show_more,Show more results,Meer resultaten tonen
 speaker_none,Choose speaker,Kies speaker
 speakers_title,Play music on,Muziek afspelen op
 np_title,Now playing,Nu speelt
@@ -52,6 +61,8 @@ filter_artists,Artists,Artiesten
 filter_albums,Albums,Albums
 filter_playlists,Playlists,Afspeellijsten
 filter_radio,Radio,Radio
+filter_podcasts,Podcasts,Podcasts
+filter_audiobooks,Audiobooks,Luisterboeken
 lib_favourites,Favourites,Favorieten
 key_search,Search,Zoek
 key_space,space,spatie
@@ -102,6 +113,10 @@ settings_language,Language,Taal
 settings_server,Music Assistant,Music Assistant
 language_name_self,English,Nederlands
 type_radio,Radio,Radio
+type_podcast,Podcast,Podcast
+type_episode,Episode,Aflevering
+type_audiobook,Audiobook,Luisterboek
+count_episodes,{} episodes,{} afleveringen
 tag_source,+{} source,+{} bron
 tag_sources,+{} sources,+{} bronnen
 provider_files,Files,Bestanden
@@ -143,6 +158,11 @@ preview_open,Open,Openen
 page_display,Screen & night mode,Scherm en nachtmodus
 page_wifi,Wi-Fi,Wifi
 page_about,About & diagnostics,Over en diagnose
+page_logs,Logs,Logboek
+logs_sub,Recent messages from this panel,Recente meldingen van dit paneel
+logs_refresh,Refresh,Vernieuwen
+logs_empty,No messages yet,Nog geen meldingen
+logs_note,"Newest first. Kept until the panel restarts; the last 200 lines.","Nieuwste eerst. Bewaard tot het paneel herstart; de laatste 200 regels."
 page_about_sub,"Software version, memory, frame rate","Softwareversie, geheugen, beeldsnelheid"
 settings_dims_after,Dims after {},Dimt na {}
 settings_night_range,Night {},Nacht {}

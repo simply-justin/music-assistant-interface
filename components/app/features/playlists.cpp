@@ -6,7 +6,8 @@
 namespace app {
 namespace {
 
-constexpr int kMaxPlaylists = 200;
+constexpr int kPage = 200;            // playlists per request
+constexpr size_t kMaxPlaylists = 2000;  // a longer list is cut off
 
 class Playlists : public Feature {
 public:
@@ -44,7 +45,7 @@ public:
                                  [this, playlist](backend::Response&& res) {
                 if (!res.ok) {
                     removing_ = false;
-                    ctx_.publish(Toast{i18n::tr(i18n::Str::toast_command_failed), std::nullopt, {}, true});
+                    ctx_.publish(Toast{i18n::tr(error_text(res.error_code, res.details)), std::nullopt, {}, true});
                     return;
                 }
                 ctx_.backend.request(ma::cmd::playlist_tracks(playlist), [this, playlist](backend::Response&& list) {
@@ -67,10 +68,19 @@ public:
     }
 
 private:
+    // Page by page, published once complete (a half list would reorder under the finger).
     void load() {
-        ctx_.send(ma::cmd::library_items(core::MediaType::Playlist, false, kMaxPlaylists, 0, "last_played_desc"),
-                  [this](backend::Response&& r) {
-                      view_.playlists = ma::parse::media_items(r.result.get());
+        auto list = std::make_shared<std::vector<core::MediaItem>>();
+        fetch(list, ++load_gen_);
+    }
+    void fetch(std::shared_ptr<std::vector<core::MediaItem>> list, uint32_t gen) {
+        ctx_.send(ma::cmd::library_items(core::MediaType::Playlist, false, kPage, static_cast<int>(list->size()), "last_played_desc"),
+                  [this, list, gen](backend::Response&& r) {
+                      if (gen != load_gen_) return;  // a newer load started
+                      auto page = ma::parse::media_items(r.result.get());
+                      list->insert(list->end(), std::make_move_iterator(page.begin()), std::make_move_iterator(page.end()));
+                      if (page.size() == static_cast<size_t>(kPage) && list->size() < kMaxPlaylists) return fetch(list, gen);
+                      view_.playlists = std::move(*list);
                       ctx_.publish(std::make_shared<const PlaylistsView>(view_));
                   });
     }
@@ -90,6 +100,7 @@ private:
     PlaylistsView view_;
     core::RepeatGuard guard_;
     bool removing_ = false;  // a removal and its refresh are in flight
+    uint32_t load_gen_ = 0;
 };
 
 }  // namespace

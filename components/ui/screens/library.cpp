@@ -5,7 +5,7 @@ namespace ui {
 namespace {
 
 using Kind = app::cmd::BrowseKind;
-enum class Tab : uint8_t { Favourites, Playlists, Albums, Artists, Tracks, Radio };
+enum class Tab : uint8_t { Favourites, Playlists, Albums, Artists, Tracks, Radio, Podcasts, Audiobooks };
 
 class Library : public Screen {
 public:
@@ -39,6 +39,8 @@ private:
             case Tab::Albums: return Kind::LibraryAlbums;
             case Tab::Artists: return Kind::LibraryArtists;
             case Tab::Tracks: return Kind::LibraryTracks;
+            case Tab::Podcasts: return Kind::LibraryPodcasts;
+            case Tab::Audiobooks: return Kind::LibraryAudiobooks;
             default: return Kind::LibraryRadio;
         }
     }
@@ -53,7 +55,8 @@ private:
         struct T { Tab t; i18n::Str s; };
         for (T x : {T{Tab::Favourites, i18n::Str::lib_favourites}, T{Tab::Playlists, i18n::Str::filter_playlists},
                     T{Tab::Albums, i18n::Str::filter_albums}, T{Tab::Artists, i18n::Str::filter_artists},
-                    T{Tab::Tracks, i18n::Str::filter_tracks}, T{Tab::Radio, i18n::Str::filter_radio}}) {
+                    T{Tab::Tracks, i18n::Str::filter_tracks}, T{Tab::Radio, i18n::Str::filter_radio},
+                    T{Tab::Podcasts, i18n::Str::filter_podcasts}, T{Tab::Audiobooks, i18n::Str::filter_audiobooks}}) {
             Tab t = x.t;
             kit::tab(tabs_, tr(x.s), tab_ == t, [this, t] {
                 tab_ = t;
@@ -68,15 +71,21 @@ private:
     void build_content() {
         lv_obj_clean(content_);
         std::vector<core::MediaItem> items;
-        bool loading = false;
+        bool loading = false, failed = false;
         if (tab_ == Tab::Playlists) {
             if (state().playlists) items = state().playlists->playlists;
             else loading = true;
         } else if (const auto* l = state().list(kind())) {
             items = l->items;
             loading = l->loading;
+            failed = l->failed;
         } else {
             loading = true;
+        }
+        if (items.empty() && failed) {
+            kit::text(content_, tr(i18n::Str::list_failed), theme::lead(), theme::text2());
+            kit::button(content_, kit::Button::Secondary, icon::refresh, tr(i18n::Str::list_try_again), [this] { load(); });
+            return;
         }
         if (items.empty()) {
             kit::text(content_, tr(loading ? i18n::Str::list_loading : i18n::Str::list_empty), theme::lead(), theme::text2());

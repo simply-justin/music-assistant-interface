@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "app/feature.hpp"
 #include "backend/backoff.hpp"
 #include "backend/ma_commands.hpp"
 #include "backend/ma_session.hpp"
@@ -100,48 +101,131 @@ TEST(test_dedupe) {
 TEST(test_search_session) {
     SearchSession s;
     s.set_query("cold", 0);
-    CHECK(s.poll(100).requests.empty());  // debounced
-    s.set_query("coldplay", 200);
-    CHECK(s.poll(300).requests.empty());
-    auto p = s.poll(450);
+    CHECK(s.poll(400).requests.empty());  // debounced
+    s.set_query("coldplay", 800);
+    CHECK(s.poll(1200).requests.empty());
+    auto p = s.poll(1800);
     CHECK(p.requests.size() == 2 && p.requests[0].stage == SearchStage::Library);
     uint32_t gen = p.requests[0].generation;
 
     SearchResult lib;
     lib.tracks.push_back(track("library", "1", "Yellow", "Coldplay", 269));
-    CHECK(s.on_result(gen, SearchStage::Library, lib, {}, 500));
+    CHECK(s.on_result(gen, SearchStage::Library, lib, {}, 2000));
     CHECK(s.view().status == SearchStatus::Partial);
 
     // A newer query makes the old generation stale.
-    s.set_query("coldplay yellow", 520);
-    auto p2 = s.poll(800);
+    s.set_query("coldplay yellow", 2080);
+    auto p2 = s.poll(3200);
     CHECK(p2.requests.size() == 2);
-    CHECK(!s.on_result(gen, SearchStage::Full, lib, {}, 810));  // dropped
+    CHECK(!s.on_result(gen, SearchStage::Full, lib, {}, 3240));  // dropped
     uint32_t gen2 = p2.requests[0].generation;
-    CHECK(s.on_result(gen2, SearchStage::Full, lib, {}, 900));
-    CHECK(s.on_result(gen2, SearchStage::Library, lib, {}, 950));
+    CHECK(s.on_result(gen2, SearchStage::Full, lib, {}, 3600));
+    CHECK(s.on_result(gen2, SearchStage::Library, lib, {}, 3800));
     CHECK(s.view().status == SearchStatus::Done && s.view().result.tracks.size() == 1);
     CHECK(s.view().result.top && s.view().result.top->name == "Yellow");
 
     // Cached: no new requests for a repeat query.
-    s.set_query("", 1000);
+    s.set_query("", 4000);
     CHECK(s.view().status == SearchStatus::Idle);
-    s.set_query("Coldplay  Yellow", 1100);
-    auto p3 = s.poll(1400);
+    s.set_query("Coldplay  Yellow", 4400);
+    auto p3 = s.poll(5600);
     CHECK(p3.requests.empty() && p3.view_changed && s.view().status == SearchStatus::Done);
 
     // In-flight cap: the latest query waits until a slot frees up.
     SearchSession busy;
-    busy.set_query("a", 0);
-    auto b1 = busy.poll(300);
-    busy.set_query("ab", 300);
-    auto b2 = busy.poll(600);
-    busy.set_query("abc", 600);
-    CHECK(busy.poll(900).requests.empty());
+    busy.set_query("aa", 0);
+    auto b1 = busy.poll(1200);
+    busy.set_query("aab", 1200);
+    auto b2 = busy.poll(2400);
+    busy.set_query("aabc", 2400);
+    CHECK(busy.poll(3600).requests.empty());
     busy.on_error(b1.requests[0].generation, SearchStage::Library);
     busy.on_error(b1.requests[1].generation, SearchStage::Full);
-    CHECK(busy.poll(910).requests.size() == 2);
+    CHECK(busy.poll(3640).requests.size() == 2);
     (void)b2;
+}
+
+TEST(search_ignores_old_replies_during_debounce) {
+    SearchSession s;
+    s.set_query("old", 0);
+    auto requests = s.poll(1200).requests;
+    s.set_query("new", 1240);
+    SearchResult old;
+    old.tracks.push_back(track("spotify", "1", "Old", "Artist", 100));
+    CHECK(!s.on_result(requests[0].generation, SearchStage::Library, old, {}, 1280));
+    CHECK(!s.on_result(requests[1].generation, SearchStage::Full, old, {}, 1320));
+    CHECK(s.view().result.empty());
+    CHECK(s.poll(2400).requests.size() == 2);
+}
+
+TEST(search_failure_is_not_cached_as_empty_success) {
+    SearchSession s;
+    s.set_query("query", 0);
+    auto gen = s.poll(1200).requests[0].generation;
+    CHECK(s.on_error(gen, SearchStage::Full));
+    CHECK(s.on_result(gen, SearchStage::Library, {}, {}, 1600));
+    CHECK(s.view().status == SearchStatus::Error);
+    s.set_query("query", 2000);
+    CHECK(s.poll(3200).requests.size() == 2);
+}
+
+TEST(one_letter_searches_only_the_library) {
+    SearchSession s;
+    s.set_query("c", 0);
+    auto r = s.poll(SearchSession::kDebounceMs).requests;
+    CHECK(r.size() == 1 && r[0].stage == SearchStage::Library);
+    CHECK(s.on_result(r[0].generation, SearchStage::Library, {}, {}, 1000));
+    CHECK(s.view().status == SearchStatus::Done);
+    s.set_query("co", 1000);
+    CHECK(s.poll(1000 + SearchSession::kDebounceMs).requests.size() == 2);
+}
+
+TEST(failed_search_runs_again_after_reconnect) {
+    SearchSession s;
+    s.set_query("yellow", 0);
+    auto r = s.poll(SearchSession::kDebounceMs).requests;
+    s.on_error(r[0].generation, SearchStage::Library);
+    s.on_error(r[1].generation, SearchStage::Full);
+    s.retry(2000);
+    CHECK(s.poll(2000 + SearchSession::kDebounceMs).requests.size() == 2);
+    SearchSession idle;
+    idle.retry(0);
+    CHECK(idle.poll(SearchSession::kDebounceMs).requests.empty());
+}
+
+TEST(server_errors_get_a_clear_message) {
+    using S = i18n::Str;
+    CHECK(app::error_text("25", "") == S::err_busy);
+    CHECK(app::error_text("999", "Not retrying, asked to wait 17061 seconds") == S::err_busy);
+    CHECK(app::error_text("13", "") == S::err_unavailable);
+    CHECK(app::error_text("10", "") == S::err_speaker);
+    CHECK(app::error_text("21", "") == S::err_sign_in);
+    CHECK(app::error_text("999", "something odd") == S::toast_command_failed);
+}
+
+TEST(unavailable_items_are_not_playable_unless_a_duplicate_is) {
+    cJSON* o = cJSON_Parse(R"({"media_type":"track","item_id":"9","provider":"spotify","name":"Gone","uri":"spotify://track/9","available":false})");
+    core::MediaItem m = ma::parse::media_item(o);
+    cJSON_Delete(o);
+    CHECK(!m.playable());
+    core::MediaItem other;
+    m.alternatives.push_back(other);  // available by default
+    CHECK(m.playable());
+}
+
+TEST(show_more_asks_again_with_longer_lists) {
+    SearchSession s;
+    s.set_query("coldplay", 0);
+    auto r = s.poll(SearchSession::kDebounceMs).requests;
+    CHECK(r.size() == 2 && r[0].limit == SearchSession::kLimit);
+    s.on_result(r[0].generation, SearchStage::Library, {}, {}, 800);
+    s.on_result(r[1].generation, SearchStage::Full, {}, {}, 900);  // cached, short lists
+    CHECK(s.more(1000));
+    auto m = s.poll(1000).requests;  // not the cached short result, and no waiting
+    CHECK(m.size() == 2 && m[1].limit == SearchSession::kMoreLimit);
+    CHECK(!s.more(1100));  // already long
+    s.set_query("coldplay yellow", 1200);
+    CHECK(s.poll(1200 + SearchSession::kDebounceMs).requests[0].limit == SearchSession::kLimit);
 }
 
 TEST(test_ma_session) {
@@ -261,6 +345,16 @@ TEST(test_i18n) {
     CHECK(i18n::tr(i18n::Str::toast_added_to_queue, "Yellow") == "Yellow toegevoegd aan de wachtrij");
     i18n::set_language(i18n::Lang::en);
     CHECK(i18n::tr(i18n::Str::toast_added_to_queue, "Yellow") == "Added Yellow to the queue");
+}
+
+TEST(firmware_versions_compare_by_number) {
+    CHECK(core::version_newer("v1.2.10", "v1.2.9"));
+    CHECK(core::version_newer("1.3.0", "v1.2.9-4-gabc1234-dirty"));
+    CHECK(!core::version_newer("v1.2.0", "v1.2.0"));
+    CHECK(!core::version_newer("v1.1.0", "v1.2.0"));  // an older release is not an update
+    CHECK(!core::version_newer("v1.2.0", "1.2.0-3-gabc1234"));  // already past that release
+    CHECK(core::version_newer("v1.0.0", "88c1483-dirty"));  // dev build: any release differs
+    CHECK(!core::version_newer("88c1483", "88c1483"));
 }
 
 TEST(test_display_text) {

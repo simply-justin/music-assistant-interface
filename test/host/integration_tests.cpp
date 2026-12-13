@@ -40,7 +40,7 @@ TEST(test_app_with_mock) {
 
     // Unified search: library first, then full; duplicates merged; live version kept apart.
     a.handle(app::cmd::Search{"viva"});
-    run_until(1000);
+    run_until(1400);
     std::shared_ptr<const SearchView> view;
     for (auto& u : updates)
         if (auto* v = std::get_if<std::shared_ptr<const SearchView>>(&u)) view = *v;
@@ -52,7 +52,7 @@ TEST(test_app_with_mock) {
     // Add to queue, then again: "already in the queue" with an "Add again" action.
     MediaItem viva = view->result.tracks[0];
     a.handle(app::cmd::AddToQueue{viva});
-    run_until(1200);
+    run_until(1600);
     updates.clear();
     a.handle(app::cmd::AddToQueue{viva});  // within 1.5 s: ignored as a double tap
     CHECK(updates.empty());
@@ -456,6 +456,20 @@ TEST(unreachable_server_does_not_block_commands) {
     CHECK(true);
 }
 
+TEST(refused_favourite_tells_the_ui_to_undo_its_heart) {
+    Panel p;
+    p.mock.fail_commands = {"music/favorites/add_item"};
+    MediaItem song;
+    song.type = MediaType::Track;
+    song.uri = "spotify://track/7";
+    p.updates.clear();
+    p.send(app::cmd::SetFavourite{song, true});
+    bool undone = false;
+    for (auto& u : p.updates)
+        if (auto* f = std::get_if<app::FavouriteFailed>(&u)) undone = f->uri == song.uri;
+    CHECK(undone);
+}
+
 TEST(playing_on_a_paused_speaker_stops_the_old_song_first) {
     Panel p;
     MediaItem song;
@@ -471,10 +485,27 @@ TEST(playing_on_a_paused_speaker_stops_the_old_song_first) {
     p.run(100);
     p.mock.received.clear();
     song.uri = "spotify://track/8";  // a different song (the double-tap guard ignores repeats)
-    p.send(app::cmd::Play{song});
+    p.app->handle(app::cmd::Play{song});
+    CHECK(std::count(p.mock.received.begin(), p.mock.received.end(), "player_queues/play_media") == 0);
+    p.run(300);
     auto stop = std::find(p.mock.received.begin(), p.mock.received.end(), "player_queues/stop");
     auto play = std::find(p.mock.received.begin(), p.mock.received.end(), "player_queues/play_media");
     CHECK(stop != p.mock.received.end() && play != p.mock.received.end() && stop < play);
+}
+
+TEST(switching_speakers_does_not_play_on_the_previous_queue) {
+    Panel p;
+    p.mock.received.clear();
+    p.app->handle(app::cmd::SelectPlayer{"kitchen"});
+    MediaItem song;
+    song.type = MediaType::Track;
+    song.uri = "spotify://track/7";
+    p.app->handle(app::cmd::Play{song});
+    CHECK(std::count(p.mock.received.begin(), p.mock.received.end(), "player_queues/play_media") == 0);
+    p.run(300);
+    CHECK(p.last<QueueState>() && p.last<QueueState>()->queue_id == "kitchen");
+    p.send(app::cmd::Play{song});
+    CHECK(std::count(p.mock.received.begin(), p.mock.received.end(), "player_queues/play_media") == 1);
 }
 
 TEST(a_radio_station_is_never_added_to_the_queue) {

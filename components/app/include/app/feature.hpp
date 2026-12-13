@@ -29,10 +29,14 @@ struct Context {
     bool player_paused = false;  // the selected player is paused (kept by the players feature)
     core::SourcePrefs prefs;
 
-    // Sends a request; on failure shows a generic "didn't work" toast.
-    void send(backend::Request req, std::function<void(backend::Response&&)> on_ok = {});
+    // Sends a request; on failure shows a generic "didn't work" toast, then calls on_fail.
+    void send(backend::Request req, std::function<void(backend::Response&&)> on_ok = {},
+              std::function<void()> on_fail = {});
     void toast(std::string text) { publish(Toast{std::move(text), std::nullopt, {}}); }
 };
+
+// The toast text for a failed server command (error code and details as the server sent them).
+i18n::Str error_text(const std::string& code, const std::string& details);
 
 class Feature {
 public:

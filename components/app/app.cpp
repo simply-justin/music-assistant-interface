@@ -1,12 +1,32 @@
+#include "app/log.hpp"
 #include "app/app.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 
 #include <sstream>
 
 namespace app {
 
-void Context::send(backend::Request req, std::function<void(backend::Response&&)> on_ok) {
+// What a failed command means to the person who tapped, from Music Assistant's error codes
+// (music_assistant_models/errors.py) and, for provider errors it wraps, the details text.
+i18n::Str error_text(const std::string& code, const std::string& details) {
+    using S = i18n::Str;
+    if (details.find("asked to wait") != std::string::npos || details.find("rate limit") != std::string::npos)
+        return S::err_busy;
+    int c = std::atoi(code.c_str());
+    switch (c) {
+        case 16: case 17: case 24: case 25: return S::err_busy;
+        case 2: case 13: case 14: return S::err_unavailable;
+        case 10: case 11: return S::err_speaker;
+        case 6: case 20: case 21: case 23: return S::err_sign_in;
+        case 1: return S::err_source_offline;
+        case 18: case 22: return S::err_permission;
+        default: return S::toast_command_failed;
+    }
+}
+
+void Context::send(backend::Request req, std::function<void(backend::Response&&)> on_ok, std::function<void()> on_fail) {
     std::string command = req.command;
     std::string args;  // for the log: which item the server refused to play
     if (command == "player_queues/play_media" && req.args) {
@@ -14,13 +34,14 @@ void Context::send(backend::Request req, std::function<void(backend::Response&&)
         if (text) args = text;
         cJSON_free(text);
     }
-    backend.request(std::move(req), [this, command, args, on_ok = std::move(on_ok)](backend::Response&& r) {
+    backend.request(std::move(req), [this, command, args, on_ok = std::move(on_ok), on_fail = std::move(on_fail)](backend::Response&& r) {
         if (!r.ok) {
             // The toast is generic; the log says what the server answered (serial log on the panel).
-            std::printf("command %s failed: %s %s %s\n", command.c_str(), r.error_code.c_str(), r.details.c_str(),
+            log::printf("command %s failed: %s %s %s\n", command.c_str(), r.error_code.c_str(), r.details.c_str(),
                         args.c_str());
             if (r.error_code != "disconnected")
-                publish(Toast{i18n::tr(i18n::Str::toast_command_failed), std::nullopt, {}, true});
+                publish(Toast{i18n::tr(error_text(r.error_code, r.details)), std::nullopt, {}, true});
+            if (on_fail) on_fail();
             return;  // disconnects are shown by the connection banner instead
         }
         if (on_ok) on_ok(std::move(r));

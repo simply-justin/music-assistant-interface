@@ -1,3 +1,4 @@
+#include "provider_logos.hpp"
 #include "kit.hpp"
 
 #include <algorithm>
@@ -69,15 +70,6 @@ void event(lv_obj_t* obj, lv_event_code_t code, Action action) {
                         LV_EVENT_DELETE, fn);
 }
 
-char provider_letter(const std::string& p) {
-    if (p == "library") return 'L';
-    if (p.rfind("spotify", 0) == 0) return 'S';
-    if (p.rfind("ytmusic", 0) == 0) return 'Y';
-    if (p.rfind("tunein", 0) == 0) return 'T';
-    if (p.rfind("radiobrowser", 0) == 0) return 'R';
-    if (p.rfind("filesystem", 0) == 0) return 'F';
-    return p.empty() ? '?' : static_cast<char>(toupper(p[0]));
-}
 
 }  // namespace
 
@@ -402,12 +394,40 @@ lv_obj_t* badge(lv_obj_t* parent, const std::string& provider) {
     lv_obj_t* b = lv_obj_create(parent);
     remove_style(b);
     lv_obj_set_size(b, 20, 20);
-    lv_obj_set_style_radius(b, 3, 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, theme::border(), 0);
-    char s[2] = {provider_letter(provider), 0};
-    lv_obj_t* l = text(b, s, theme::label(), theme::text3());
-    lv_obj_center(l);
+    const lv_image_dsc_t* logo = nullptr;
+    bool mono = false;
+    struct Source { const char* domain; const lv_image_dsc_t* image; bool mono; };
+#define LOGO(domain, name) {domain, &provider_logos::name, provider_logos::name##_mono}
+    static const Source sources[] = {
+        LOGO("spotify", spotify), LOGO("ytmusic", ytmusic),
+        LOGO("tunein", tunein), LOGO("radiobrowser", radiobrowser),
+        LOGO("tidal", tidal), LOGO("qobuz", qobuz),
+        LOGO("deezer", deezer), LOGO("apple_music", apple_music),
+        LOGO("filesystem", filesystem_local),
+        LOGO("soundcloud", soundcloud), LOGO("plex", plex),
+        LOGO("jellyfin", jellyfin), LOGO("emby", emby),
+        LOGO("opensubsonic", opensubsonic), LOGO("audible", audible),
+        LOGO("audiobookshelf", audiobookshelf), LOGO("podcastfeed", podcastfeed),
+        LOGO("itunes_podcasts", itunes_podcasts), LOGO("gpodder", gpodder),
+        LOGO("bbc_sounds", bbc_sounds), LOGO("siriusxm", siriusxm),
+        LOGO("nugs", nugs), LOGO("ibroadcast", ibroadcast),
+        LOGO("pandora", pandora),
+    };
+#undef LOGO
+    for (const auto& source : sources)
+        if (provider.rfind(source.domain, 0) == 0) { logo = source.image; mono = source.mono; break; }
+    if (logo) {
+        lv_obj_t* img = lv_image_create(b);  // transparent: no tile behind the logo
+        lv_image_set_src(img, logo);
+        if (mono) {
+            lv_obj_set_style_image_recolor(img, theme::text(), 0);
+            lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+        }
+        lv_obj_center(img);
+    } else {
+        lv_obj_center(icon(b, provider == "library" || provider == "builtin" ? icon::library : icon::album,
+                           22, theme::text2()));
+    }
     return b;
 }
 
@@ -461,6 +481,9 @@ std::string subtitle(const core::MediaItem& m) {
         case core::MediaType::Artist: return i18n::tr(Str::type_artist);
         case core::MediaType::Playlist: return i18n::tr(Str::type_playlist);
         case core::MediaType::Radio: return i18n::tr(Str::type_radio);
+        case core::MediaType::Podcast: return i18n::tr(Str::type_podcast);
+        case core::MediaType::Episode: return m.album ? m.album->name : i18n::tr(Str::type_episode);  // the podcast's name
+        case core::MediaType::Audiobook: return artists.empty() ? i18n::tr(Str::type_audiobook) : artists;
         default: return {};
     }
 }
@@ -504,6 +527,11 @@ lv_obj_t* media_row(lv_obj_t* parent, const core::MediaItem& item, const RowOpti
     }
     if (opt.on_more) icon_button(r, icon::more, opt.on_more, 48, 22, false, theme::text2());  // 56 px tap area
     if (opt.on_remove) icon_button(r, icon::close, opt.on_remove, 48, 22, false, theme::text2());
+    if (!item.playable()) {  // dimmed; a tap explains instead of failing at the server
+        lv_obj_set_style_opa(r, LV_OPA_50, 0);
+        on_click(r, [] { toast(i18n::tr(i18n::Str::err_unavailable), {}, {}, true); });
+        return r;
+    }
     on_click(r, opt.on_tap);
     return r;
 }

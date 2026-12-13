@@ -43,6 +43,7 @@ public:
     }
 
     void tick(uint32_t now) override {
+        session_.tick(now);
         if (url_.empty()) return;  // not set up yet
         if (!ws_.connected()) {
             if (now >= retry_at_) try_connect();

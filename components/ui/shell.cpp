@@ -453,11 +453,12 @@ void show_elapsed() {
 void tick_progress(lv_timer_t*) {
     auto& s = shell();
     tick_ambient();
-    if (s.state.pending && lv_tick_elaps(s.state.pending_at_ms) >= State::kPendingMs) {
-        s.state.pending.reset();  // never confirmed (the server refused it): show the real queue again
+    if (s.state.pending && !s.state.pending_active()) {
+        // Settled, or never confirmed (the server refused it): show the real queue again.
+        s.state.pending.reset();
         refresh_bar();
     }
-    if (s.state.pending) return;  // don't run the clock before the song has started
+    if (s.state.pending && !s.state.confirmed_at_ms) return;  // don't run the clock before the song has started
     if (!s.state.playing()) return;
     ++s.state.elapsed_s;
     show_elapsed();
@@ -474,8 +475,31 @@ const core::PlayerState* State::selected() const {
     return nullptr;
 }
 
+bool State::pending_active() const {
+    if (!pending) return false;
+    return confirmed_at_ms ? lv_tick_elaps(confirmed_at_ms) < kSettleMs : lv_tick_elaps(pending_at_ms) < kPendingMs;
+}
+
+bool State::is_pending(const core::MediaItem& m) const {
+    if (!pending) return false;
+    if (pending_is_context) return !m.uri.empty() && m.uri != pending_old_uri;  // any new song: the album started
+    auto same = [&m](const core::MediaItem& p) {
+        if (p.uri == m.uri) return true;
+        for (const auto& r : m.mappings)
+            if ((r.provider_instance == p.provider || r.provider_domain == p.provider) && r.item_id == p.item_id) return true;
+        return false;
+    };
+    if (same(*pending)) return true;
+    for (const auto& alt : pending->alternatives)
+        if (same(alt)) return true;
+    return false;
+}
+
 std::optional<core::MediaItem> State::now_playing() const {
-    if (pending && lv_tick_elaps(pending_at_ms) < kPendingMs) return pending;
+    if (pending_active()) {
+        if (!pending_is_context) return pending;
+        if (!confirmed_at_ms) return std::nullopt;  // album/playlist still loading: not the old song
+    }
     // A stopped speaker: MA keeps its last item as "current" (often an old radio station); show nothing.
     if (const core::PlayerState* p = selected(); p && p->state == core::PlaybackState::Idle) return std::nullopt;
     if (queue && queue->current && queue->current->media) return queue->current->media;
@@ -486,7 +510,7 @@ std::optional<core::MediaItem> State::now_playing() const {
 }
 
 bool State::playing() const {
-    if (pending && lv_tick_elaps(pending_at_ms) < kPendingMs) return true;
+    if (pending_active()) return true;
     const core::PlayerState* p = selected();
     return p && p->state == core::PlaybackState::Playing;
 }
@@ -766,13 +790,17 @@ void set_favourite(const core::MediaItem& item, bool on) {
 void play(const core::MediaItem& item, const std::optional<core::MediaItem>& context, bool radio) {
     // Songs and stations show in the player bar at once; albums and playlists wait for the queue
     // (the bar would otherwise show the album's name as if it were a song).
-    if (item.type == core::MediaType::Track || item.type == core::MediaType::Radio) {
-        auto& s = shell();
-        s.state.pending = item;
-        s.state.pending_at_ms = lv_tick_get();
-        s.state.elapsed_s = 0;
-        refresh_bar();
-    }
+    auto& s = shell();
+    auto old = s.state.now_playing();
+    s.state.pending = item;
+    // Albums, playlists, artists, podcasts: a list starts, its first item not yet known.
+    s.state.pending_is_context = item.type == core::MediaType::Album || item.type == core::MediaType::Playlist ||
+                                 item.type == core::MediaType::Artist || item.type == core::MediaType::Podcast;
+    s.state.pending_old_uri = old ? old->uri : "";
+    s.state.pending_at_ms = lv_tick_get();
+    s.state.confirmed_at_ms = 0;
+    s.state.elapsed_s = 0;
+    refresh_bar();
     send(app::cmd::Play{item, context, radio});
 }
 
@@ -781,7 +809,8 @@ std::string songs(size_t count) {
 }
 
 void open_item(const core::MediaItem& item) {
-    if (item.type == core::MediaType::Track || item.type == core::MediaType::Radio) play(item);
+    if (item.type == core::MediaType::Track || item.type == core::MediaType::Radio || item.type == core::MediaType::Episode)
+        play(item);
     else open_detail(item);
 }
 
@@ -863,11 +892,14 @@ void apply(app::Update update) {
         bool same = s.state.queue && sig == s.queue_sig;
         s.state.queue = *q;
         s.queue_sig = std::move(sig);
-        if (s.state.pending) {  // the tapped song is now the queue's current one: stop pretending
+        bool stale = false;
+        if (s.state.pending_active()) {
             const auto& cur = (*q)->current;
-            if (cur && cur->media && cur->media->uri == s.state.pending->uri) s.state.pending.reset();
+            bool now_tapped = cur && cur->media && s.state.is_pending(*cur->media);
+            if (now_tapped && !s.state.confirmed_at_ms) s.state.confirmed_at_ms = lv_tick_get() | 1;  // the tap took
+            stale = !now_tapped;  // still the old song: its time is not the new song's
         }
-        s.state.elapsed_s = (*q)->elapsed_s;
+        if (!stale) s.state.elapsed_s = (*q)->elapsed_s;
         if (same) return show_elapsed();  // only the time moved: no rebuild (it reset scroll and re-faded every cover)
         topic = Topic::Queue;
     } else if (auto* t = std::get_if<app::QueueTime>(&update)) {
@@ -914,6 +946,9 @@ void apply(app::Update update) {
         auto action = t->action;
         kit::toast(t->text, t->action_label, action ? kit::Action([action] { send(*action); }) : kit::Action(), t->error);
         return;
+    } else if (auto* f = std::get_if<app::FavouriteFailed>(&update)) {
+        s.state.favourite_override.erase(f->uri);
+        topic = Topic::All;  // the heart shows on several screens
     } else if (std::holds_alternative<app::LanguageChanged>(update)) {
         build_all();  // every label is re-created in the new language
         show(s.current);

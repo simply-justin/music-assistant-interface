@@ -37,7 +37,8 @@ public:
         switch (b->kind) {
             // Favourites mix all types: playlists and radio first (one-tap starts), then albums, tracks.
             case Kind::Favourites:
-                for (auto t : {MediaType::Playlist, MediaType::Radio, MediaType::Album, MediaType::Artist, MediaType::Track})
+                for (auto t : {MediaType::Playlist, MediaType::Radio, MediaType::Album, MediaType::Artist, MediaType::Track,
+                               MediaType::Podcast, MediaType::Audiobook})
                     library(t, true);
                 break;
             case Kind::RecentlyPlayed: parts.push_back({[](int) { return ma::cmd::recently_played(20); }, false}); break;
@@ -49,6 +50,9 @@ public:
             case Kind::ArtistTracks: whole(ma::cmd::artist_tracks); break;
             case Kind::ArtistAlbums: whole(ma::cmd::artist_albums); break;
             case Kind::PlaylistTracks: whole(ma::cmd::playlist_tracks); break;
+            case Kind::LibraryPodcasts: library(MediaType::Podcast, false); break;
+            case Kind::LibraryAudiobooks: library(MediaType::Audiobook, false); break;
+            case Kind::PodcastEpisodes: whole(ma::cmd::podcast_episodes); break;
         }
 
         // Parts arrive in any order; keep them in request order and publish once all are in.

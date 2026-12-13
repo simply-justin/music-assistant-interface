@@ -32,6 +32,7 @@ public:
     // player_updated like the server).
     std::vector<std::string> received;
     std::vector<std::string> received_args;  // the args of each, as JSON
+    std::vector<std::string> fail_commands;  // these answer with a server error
     void set_player_state(const std::string& player_id, const std::string& state);
     void remove_player(const std::string& player_id);  // sends player_removed
     int extra_library_tracks = 0;                     // padding for paged lists

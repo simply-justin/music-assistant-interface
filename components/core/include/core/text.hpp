@@ -19,4 +19,8 @@ struct TitleParts {
 // `version` is MA's separate version field; it counts as one more decoration.
 TitleParts split_title(std::string_view title, std::string_view version = {});
 
+// Whether firmware `published` is newer than the running `current`. Both are git-describe style
+// ("v1.2.0", "1.2.0-3-gabc1234[-dirty]"); when either has no x.y.z, any difference counts as newer.
+bool version_newer(std::string_view published, std::string_view current);
+
 }  // namespace core

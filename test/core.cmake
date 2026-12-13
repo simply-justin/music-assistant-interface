@@ -29,6 +29,7 @@ set(CORE_SOURCES
     ${ROOT}/components/i18n/i18n.cpp
     ${GEN}/strings.gen.cpp
     ${ROOT}/components/app/app.cpp
+    ${ROOT}/components/app/log.cpp
     ${ROOT}/components/app/features.cpp
     ${ROOT}/components/app/features/players.cpp
     ${ROOT}/components/app/features/playback.cpp

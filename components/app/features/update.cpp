@@ -1,5 +1,6 @@
 // Firmware updates: check for a newer published version, install it, restart into it.
 #include "features/features.hpp"
+#include "core/text.hpp"
 
 namespace app {
 namespace {
@@ -15,7 +16,7 @@ public:
             ctx_.platform.update_check([this](std::string version, bool online) {
                 if (!online) return set({UpdateState::NoNetwork, {}, 0});
                 if (version.empty()) return set({UpdateState::Failed, {}, 0});
-                bool newer = version != ctx_.platform.system_info().firmware;
+                bool newer = core::version_newer(version, ctx_.platform.system_info().firmware);
                 set({newer ? UpdateState::Available : UpdateState::UpToDate, version, 0});
             });
         } else if (std::holds_alternative<cmd::InstallUpdate>(c)) {

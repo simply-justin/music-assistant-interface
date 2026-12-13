@@ -25,6 +25,8 @@ const char* type_path(core::MediaType t) {
         case core::MediaType::Artist: return "artists";
         case core::MediaType::Playlist: return "playlists";
         case core::MediaType::Radio: return "radios";
+        case core::MediaType::Podcast: return "podcasts";
+        case core::MediaType::Audiobook: return "audiobooks";
         default: return "";
     }
 }
@@ -36,6 +38,9 @@ const char* type_name(core::MediaType t) {
         case core::MediaType::Artist: return "artist";
         case core::MediaType::Playlist: return "playlist";
         case core::MediaType::Radio: return "radio";
+        case core::MediaType::Podcast: return "podcast";
+        case core::MediaType::Episode: return "podcast_episode";
+        case core::MediaType::Audiobook: return "audiobook";
         default: return "unknown";
     }
 }
@@ -46,8 +51,9 @@ Request search(const std::string& query, core::SearchStage stage, int limit_per_
     Request r = make("music/search");
     cJSON* a = r.args.get();
     cJSON_AddStringToObject(a, "search_query", query.c_str());
-    const char* types[] = {"artist", "album", "track", "playlist", "radio"};
-    cJSON_AddItemToObject(a, "media_types", cJSON_CreateStringArray(types, 5));
+    // One provider call whatever the number of types (Spotify takes them as one list).
+    const char* types[] = {"artist", "album", "track", "playlist", "radio", "podcast", "audiobook"};
+    cJSON_AddItemToObject(a, "media_types", cJSON_CreateStringArray(types, 7));
     cJSON_AddNumberToObject(a, "limit", limit_per_type);
     if (stage == core::SearchStage::Library) {
         const char* lib[] = {"library"};  // verified 2.10: "library" selects the library
@@ -230,6 +236,7 @@ Request album_tracks(const core::MediaItem& album) { return on_item("music/album
 Request artist_tracks(const core::MediaItem& artist) { return on_item("music/artists/artist_tracks", artist); }
 Request artist_albums(const core::MediaItem& artist) { return on_item("music/artists/artist_albums", artist); }
 Request playlist_tracks(const core::MediaItem& playlist) { return on_item("music/playlists/playlist_tracks", playlist); }
+Request podcast_episodes(const core::MediaItem& podcast) { return on_item("music/podcasts/podcast_episodes", podcast); }
 
 Request playlist_add_tracks(const std::string& playlist_id, const std::vector<std::string>& uris) {
     Request r = make("music/playlists/add_playlist_tracks");
@@ -272,6 +279,9 @@ core::MediaType media_type(const std::string& s) {
     if (s == "artist") return core::MediaType::Artist;
     if (s == "playlist") return core::MediaType::Playlist;
     if (s == "radio") return core::MediaType::Radio;
+    if (s == "podcast") return core::MediaType::Podcast;
+    if (s == "podcast_episode") return core::MediaType::Episode;
+    if (s == "audiobook") return core::MediaType::Audiobook;
     return core::MediaType::Unknown;
 }
 
@@ -298,6 +308,7 @@ core::MediaItem media_item(const cJSON* o) {
     m.uri = json_str(o, "uri");
     m.favorite = json_bool(o, "favorite");
     m.editable = json_bool(o, "is_editable");
+    m.available = json_bool(o, "available", true);
     m.duration_s = static_cast<uint32_t>(json_num(o, "duration"));
 
     // external_ids: list of [type, value] pairs (verified 2.10)
@@ -319,6 +330,8 @@ core::MediaItem media_item(const cJSON* o) {
     cJSON_ArrayForEach(artist, cJSON_GetObjectItemCaseSensitive(o, "artists")) m.artists.push_back(item_ref(artist));
     const cJSON* album = cJSON_GetObjectItemCaseSensitive(o, "album");
     if (cJSON_IsObject(album)) m.album = item_ref(album);
+    const cJSON* podcast = cJSON_GetObjectItemCaseSensitive(o, "podcast");  // an episode's show, where an album would be
+    if (!m.album && cJSON_IsObject(podcast)) m.album = item_ref(podcast);
 
     const cJSON* meta = cJSON_GetObjectItemCaseSensitive(o, "metadata");
     const cJSON* images = cJSON_GetObjectItemCaseSensitive(meta, "images");
@@ -350,6 +363,8 @@ core::SearchResult search_result(const cJSON* o) {
     r.albums = media_items(cJSON_GetObjectItemCaseSensitive(o, "albums"));
     r.playlists = media_items(cJSON_GetObjectItemCaseSensitive(o, "playlists"));
     r.radio = media_items(cJSON_GetObjectItemCaseSensitive(o, "radio"));
+    r.podcasts = media_items(cJSON_GetObjectItemCaseSensitive(o, "podcasts"));
+    r.audiobooks = media_items(cJSON_GetObjectItemCaseSensitive(o, "audiobooks"));
     return r;
 }
 

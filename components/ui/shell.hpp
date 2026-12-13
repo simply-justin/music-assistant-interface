@@ -35,10 +35,18 @@ struct State {
     bool favourite(const core::MediaItem& m) const;
     uint32_t elapsed_s = 0;  // local 1 Hz clock, re-synced from the queue
     // A song just tapped: shown as playing right away, until the queue confirms it (the server and
-    // speaker take ~3 s) or kPendingMs passes.
+    // speaker take ~3 s) or kPendingMs passes. After confirming, MA can still send an update or two
+    // describing the old song: the tapped one stays on screen for kSettleMs so it does not flash back.
+    // An album or playlist (no song known yet) shows an empty bar until the queue moves off old_uri.
     std::optional<core::MediaItem> pending;
+    bool pending_is_context = false;
+    std::string pending_old_uri;    // the queue's current song when the tap happened
     uint32_t pending_at_ms = 0;
+    uint32_t confirmed_at_ms = 0;   // 0 = not yet confirmed
     static constexpr uint32_t kPendingMs = 8000;
+    static constexpr uint32_t kSettleMs = 3000;
+    bool pending_active() const;    // pending, and still within its time
+    bool is_pending(const core::MediaItem& m) const;  // the tapped song, from any of its sources
 
     const core::PlayerState* selected() const;
     std::optional<core::MediaItem> now_playing() const;  // the tapped song, else the queue's current one (none when stopped)
