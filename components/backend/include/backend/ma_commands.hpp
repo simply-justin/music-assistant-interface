@@ -1,6 +1,6 @@
 #pragma once
 // Music Assistant commands and result parsers: the ONLY place that knows MA command names,
-// argument names and field names. Checked against server 2.10.13 (schema 65) /api-docs and live
+// argument names and field names. Checked against server 2.10.13 (schema 65) and 2.11.0 (schema 133) /api-docs and live
 // responses on 2026-11-22; anything still unconfirmed is marked "verify".
 // Adding a command = one builder here (+ one parser if it returns data).
 #include <string>
@@ -9,6 +9,7 @@
 #include "backend/backend.hpp"
 #include "core/model.hpp"
 #include "core/search.hpp"
+#include "core/text.hpp"
 
 namespace ma::cmd {
 
@@ -46,6 +47,11 @@ backend::Request group_volume(const std::string& player_id, int volume_level);
 backend::Request volume_set(const std::string& player_id, int volume_level);
 backend::Request favorite_add(const std::string& uri);
 backend::Request favorite_remove(core::MediaType type, const std::string& library_item_id);
+// 2.11: the calling user's like (true) or dislike (false). Disliked songs stay out of radio and mixes.
+backend::Request favorite_set(const std::string& uri, bool like);
+// Lyrics take the full track object, so fetch it first with item_by_uri (2.11).
+backend::Request item_by_uri(const std::string& uri);
+backend::Request track_lyrics(const cJSON* track);
 // Browsing.
 backend::Request recently_played(int limit);
 backend::Request album_tracks(const core::MediaItem& album);
@@ -69,5 +75,6 @@ core::SearchResult search_result(const cJSON* obj);
 core::PlayerState player(const cJSON* obj);
 core::QueueItem queue_item(const cJSON* obj);
 void queue_state(const cJSON* obj, core::QueueState& into);  // keeps `items`
+core::Lyrics lyrics(const cJSON* result);  // [plain, lrc], either may be null
 
 }  // namespace ma::parse

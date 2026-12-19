@@ -36,6 +36,7 @@ set(CORE_SOURCES
     ${ROOT}/components/app/features/queue.cpp
     ${ROOT}/components/app/features/search.cpp
     ${ROOT}/components/app/features/favourites.cpp
+    ${ROOT}/components/app/features/lyrics.cpp
     ${ROOT}/components/app/features/preferences.cpp
     ${ROOT}/components/app/features/playlists.cpp
     ${ROOT}/components/app/features/browse.cpp

@@ -56,6 +56,42 @@ TEST(test_text) {
     CHECK(normalize("  Hello,   WORLD! ") == "hello world");
 }
 
+TEST(lyrics_follow_the_lrc_timestamps) {
+    // Tags are skipped, a line with two stamps is sung twice, blank lines stay (they pace the song).
+    auto l = core::parse_lyrics("plain", "[ar:Someone]\r\n[00:12.50]First\n[00:05.00][01:00.1]Chorus\n[00:20.00]\n");
+    CHECK(l.synced);
+    CHECK(l.lines.size() == 4);
+    CHECK(l.lines[0].at_ms == 5000 && l.lines[0].text == "Chorus");
+    CHECK(l.lines[1].at_ms == 12500 && l.lines[1].text == "First");
+    CHECK(l.lines[2].text.empty());
+    CHECK(l.lines[3].at_ms == 60100);
+    CHECK(core::lyric_line_at(l, 4999) == -1);
+    CHECK(core::lyric_line_at(l, 5000) == 0);
+    CHECK(core::lyric_line_at(l, 13000) == 1);
+    CHECK(core::lyric_line_at(l, 999999) == 3);
+
+    auto plain = core::parse_lyrics("One\nTwo\n\n", "");
+    CHECK(!plain.synced);
+    CHECK(plain.lines.size() == 2);
+    CHECK(core::lyric_line_at(plain, 1000) == -1);
+    CHECK(core::parse_lyrics("", "").lines.empty());
+
+    // The server's answer: [plain, lrc], either may be null.
+    backend::Json r(cJSON_Parse(R"([null, "[00:01.00]Hi"])"));
+    auto parsed = ma::parse::lyrics(r.get());
+    CHECK(parsed.synced && parsed.lines.size() == 1 && parsed.lines[0].text == "Hi");
+    backend::Json none(cJSON_Parse("[null, null]"));
+    CHECK(ma::parse::lyrics(none.get()).lines.empty());
+}
+
+TEST(dislike_sets_favorite_false) {
+    auto r = ma::cmd::favorite_set("spotify://track/1", false);
+    CHECK(r.command == "music/favorites/set_item");
+    CHECK(backend::json_str(r.args.get(), "item") == "spotify://track/1");
+    const cJSON* f = cJSON_GetObjectItemCaseSensitive(r.args.get(), "favorite");
+    CHECK(cJSON_IsFalse(f));
+}
+
 TEST(test_dedupe) {
     // ISRC equal merges across providers; different ISRC never does.
     CHECK(same_item(track("spotify", "1", "A", "X", 200, "I1"), track("ytmusic", "2", "A", "X", 200, "I1")));
@@ -321,6 +357,18 @@ TEST(test_parse) {
     CHECK(m.artists.size() == 1 && m.artists[0].name == "Coldplay");
     CHECK(m.badge_provider() == "spotify");
     CHECK(m.image && m.image->remotely_accessible);
+
+    // MA 2.11: a track without images of its own takes its album's cover; a queue item its own.
+    backend::Json aj(cJSON_Parse(R"({"media_type":"track","item_id":"9","provider":"spotify--a","name":"Ali Baba",
+      "uri":"spotify--a://track/9","metadata":{"images":null},"image":null,
+      "album":{"item_id":"3","provider":"spotify--a","name":"Hits","uri":"spotify--a://album/3",
+               "image":{"type":"thumb","path":"https://i.scdn.co/a","provider":"spotify--a","proxy_id":"p1"}}})"));
+    MediaItem am = ma::parse::media_item(aj.get());
+    CHECK(am.image && am.image->path == "https://i.scdn.co/a" && am.image->proxy_id == "p1");
+    backend::Json qj(cJSON_Parse(R"({"queue_item_id":"q1","name":"Ali Baba","image":{"type":"thumb","path":"https://i.scdn.co/q"},
+      "media_item":{"media_type":"track","item_id":"9","provider":"spotify--a","name":"Ali Baba","uri":"spotify--a://track/9"}})"));
+    auto qi = ma::parse::queue_item(qj.get());
+    CHECK(qi.media && qi.media->image && qi.media->image->path == "https://i.scdn.co/q");
 
     backend::Json pj(cJSON_Parse(R"({"player_id":"b8:27","name":"Cafe","available":true,"playback_state":"paused",
       "volume_level":40,"group_volume":55,"group_members":["a","b"],"supported_features":["pause","volume_set"]})"));

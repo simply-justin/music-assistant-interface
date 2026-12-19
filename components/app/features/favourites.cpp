@@ -1,4 +1,4 @@
-// Favourite / unfavourite any item.
+// Favourite / unfavourite any item, or dislike it.
 #include "backend/ma_commands.hpp"
 #include "features/features.hpp"
 
@@ -10,6 +10,11 @@ public:
     explicit Favourites(Context& ctx) : ctx_(ctx) {}
 
     void on_command(const Command& c) override {
+        if (auto* d = std::get_if<cmd::Dislike>(&c)) {
+            ctx_.send(ma::cmd::favorite_set(d->item.uri, false),
+                      [this](backend::Response&&) { ctx_.toast(i18n::tr(i18n::Str::toast_disliked)); });
+            return;
+        }
         auto* f = std::get_if<cmd::SetFavourite>(&c);
         if (!f) return;
         std::string uri = f->item.uri;

@@ -70,7 +70,10 @@ struct Cli {
             players = *p;
             if (first) print_players();
         } else if (auto* q = std::get_if<std::shared_ptr<const core::QueueState>>(&u)) {
+            std::string was = queue && queue->current ? queue->current->name : "";
             queue = *q;
+            std::string now = queue->current ? queue->current->name : "";
+            if (now != was) std::printf("> now playing: %s\n", now.empty() ? "(nothing)" : now.c_str());
         } else if (auto* l = std::get_if<std::shared_ptr<const app::PlaylistsView>>(&u)) {
             playlists = *l;
         } else if (auto* b = std::get_if<std::shared_ptr<const app::BrowseView>>(&u)) {

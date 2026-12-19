@@ -16,6 +16,7 @@ std::vector<std::unique_ptr<Feature>> make_features(Context& ctx) {
     f.push_back(make_playlists(ctx));
     f.push_back(make_browse(ctx));
     f.push_back(make_update(ctx));
+    f.push_back(make_lyrics(ctx));
     return f;
 }
 

@@ -1,6 +1,6 @@
 """Generates the UI fonts and icon fonts (LVGL C files) from the design spec.
 
-Usage: python3 gen_assets.py <dir with Inter-*.ttf and Phosphor-{Bold,Fill}.ttf + style.css files>
+Usage: python3 gen_assets.py <dir with Inter-*.ttf and Phosphor-{Bold,Fill}.ttf + style.css files> [--icons-only]
 Needs node (npx lv_font_conv@1.5.3). Output goes to ../fonts/. Re-run only when the type scale,
 glyph ranges or icon set change; the generated files are committed.
 
@@ -45,7 +45,7 @@ ICONS = {
     "moon": "moon", "sun": "sun", "phone": "device-mobile", "chart": "chart-bar", "power": "power",
     "edit": "pencil-simple", "playlist_add": "list-plus", "artist": "user", "album": "vinyl-record", "language": "globe",
     "backspace": "backspace", "shift": "arrow-fat-up", "shift_on": "fill:arrow-fat-up", "drag": "dots-six-vertical",
-    "history": "clock-counter-clockwise",
+    "history": "clock-counter-clockwise", "dislike": "heart-break", "lyrics": "microphone-stage",
 }
 ICON_SIZES = [22, 28, 32, 48]
 FILL_BASE = 0xF8E0  # Fill glyphs are remapped here so they don't clash with Bold codepoints
@@ -63,8 +63,9 @@ def codes(style):
 def main():
     OUT.mkdir(exist_ok=True)
     header_only = "--header-only" in sys.argv
+    icons_only = "--icons-only" in sys.argv  # needs only the Phosphor files
     for name, (size, weight, rng) in FONTS.items():
-        if header_only:
+        if header_only or icons_only:
             break
         run(["--font", str(SRC / f"Inter-{weight}.ttf"), "-r", rng, "--size", str(size), "--bpp", "4",
              "--lv-font-name", f"ui_font_{name}", "-o", str(OUT / f"ui_font_{name}.c")])

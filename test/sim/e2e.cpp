@@ -345,18 +345,21 @@ TEST(previous_and_next_show_for_every_speaker) {
     close_overlays();
 }
 
+// A label with exactly this text inside the given screen band (y from..to), in an object tree.
+bool label_in(lv_obj_t* root, const char* text, int32_t from_y, int32_t to_y) {
+    bool hit = false;
+    walk(root, [&](lv_obj_t* o) {
+        if (hit || !lv_obj_check_type(o, &lv_label_class) || !visible(o)) return;
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        hit = a.y1 >= from_y && a.y1 <= to_y && std::string(lv_label_get_text(o)) == text;
+    });
+    return hit;
+}
+bool in_bar(const char* text) { return label_in(lv_screen_active(), text, 704, H); }  // the bar: bottom 96 px
+
 // A stopped speaker keeps its last item in MA's queue (often an old radio station): the bar is empty.
 TEST(a_stopped_speaker_shows_an_empty_player_bar) {
-    auto in_bar = [](const char* text) {  // the player bar is the bottom 96 px
-        bool hit = false;
-        walk(lv_screen_active(), [&](lv_obj_t* o) {
-            if (hit || !lv_obj_check_type(o, &lv_label_class) || !on_screen(o)) return;
-            lv_area_t a;
-            lv_obj_get_coords(o, &a);
-            hit = a.y1 >= 704 && std::string(lv_label_get_text(o)) == text;
-        });
-        return hit;
-    };
     ui::open(ui::ScreenId::Home);
     g_panel->run(300);
     CHECK(in_bar("Viva La Vida"));  // Living Room plays it
@@ -632,6 +635,27 @@ TEST(library_tabs_show_their_lists) {
     CHECK(tap("Playlists"));
     g_panel->run(400);
     CHECK(find_text("Friday Night Mix"));
+    CHECK(find_text("Playlist · Spotify"));  // who made it: users can't be searched, so this tells lists apart
+}
+
+// "See all" opens the Library at the list the row on Home shows, not at whatever tab was last open.
+TEST(see_all_opens_the_matching_library_tab) {
+    ui::open(ui::ScreenId::Home);
+    g_panel->run(400);
+    lv_obj_t* all = nullptr;  // the "See all" in the row of "Your stations"
+    walk(lv_screen_active(), [&](lv_obj_t* o) {
+        if (all || !visible(o) || !lv_obj_check_type(o, &lv_label_class) || std::string(lv_label_get_text(o)) != "Your stations") return;
+        walk(lv_obj_get_parent(o), [&](lv_obj_t* l) {
+            if (lv_obj_check_type(l, &lv_label_class) && std::string(lv_label_get_text(l)) == "See all") all = l;
+        });
+    });
+    CHECK(all);
+    if (!all) return;
+    lv_obj_scroll_to_view_recursive(all, LV_ANIM_OFF);
+    g_panel->run(200);
+    press_at(center(all), 80);
+    g_panel->run(400);
+    CHECK(find_text("Radio Paradise"));  // Home is hidden now: this is the Library's Radio tab
 }
 
 TEST(clear_up_next_keeps_the_current_song) {
@@ -647,6 +671,36 @@ TEST(clear_up_next_keeps_the_current_song) {
 }
 
 // The sleep screen wakes on any touch, also a finger held down, and the touch presses nothing underneath.
+// The song changes on the server (next from the panel, Music Assistant or the end of a song):
+// the player bar and the sleep screen follow.
+TEST(the_bar_and_the_sleep_screen_follow_the_song) {
+    ui::open(ui::ScreenId::Home);
+    core::MediaItem yellow;
+    yellow.type = core::MediaType::Track;
+    yellow.uri = "spotify://track/7";
+    yellow.name = "Yellow";
+    g_panel->core->handle(app::cmd::AddToQueue{yellow, true, true});  // up next, so the queue has two songs
+    g_panel->run(400);
+    auto current = [] { return g_panel->queue && g_panel->queue->current ? g_panel->queue->current->name : std::string(); };
+    std::string first = current();
+    CHECK(!first.empty() && in_bar(first.c_str()));
+    CHECK(tap(ui::icon::next));
+    g_panel->run(300);
+    std::string second = current();
+    CHECK(second != first && in_bar(second.c_str()));
+    ui::show_ambient();
+    g_panel->run(300);
+    CHECK(label_in(lv_layer_top(), second.c_str(), 0, 704));
+    g_panel->core->handle(app::cmd::Previous{});  // as if from Music Assistant: the panel is asleep
+    g_panel->run(300);
+    CHECK(current() == first);
+    CHECK(label_in(lv_layer_top(), first.c_str(), 0, 704));
+    CHECK(!label_in(lv_layer_top(), second.c_str(), 0, 704));
+    press_at({640, 300}, 100);
+    g_panel->run(300);
+    CHECK(in_bar(first.c_str()));
+}
+
 TEST(the_sleep_screen_wakes_on_any_touch) {
     ui::open(ui::ScreenId::Home);
     g_panel->run(300);
@@ -798,6 +852,53 @@ TEST(sleep_timer_from_now_playing) {
     CHECK(tap("Off"));
     g_panel->run(300);
     CHECK(!find_text("Stops in 30 min"));
+    ui::open(ui::ScreenId::Home);
+}
+
+TEST(now_playing_shows_the_lyrics) {
+    core::MediaItem viva;
+    viva.type = core::MediaType::Track;
+    viva.item_id = "12";
+    viva.provider = "library";
+    viva.name = "Viva La Vida";
+    viva.uri = "library://track/12";
+    g_panel->core->handle(app::cmd::Play{viva});
+    g_panel->run(600);
+    ui::open(ui::ScreenId::NowPlaying);
+    g_panel->run(300);
+    CHECK(find_text("Up next"));
+    CHECK(tap(ui::icon::lyrics));
+    g_panel->run(400);
+    CHECK(sent("metadata/get_track_lyrics") >= 1);
+    CHECK(find_text("Test line two"));
+    CHECK(!find_text("Up next"));
+    // Back to "Up next"; the choice stays for the next visit.
+    CHECK(tap(ui::icon::lyrics));
+    g_panel->run(200);
+    CHECK(find_text("Up next"));
+    ui::open(ui::ScreenId::Home);
+}
+
+TEST(dislike_skips_the_song_playing) {
+    ui::open(ui::ScreenId::NowPlaying);
+    g_panel->run(300);
+    int likes = sent("music/favorites/set_item"), skips = sent("player_queues/next");
+    CHECK(tap(ui::icon::dislike));
+    g_panel->run(300);
+    CHECK(sent("music/favorites/set_item") == likes + 1);
+    CHECK(last_args("music/favorites/set_item").find("\"favorite\":false") != std::string::npos);
+    CHECK(sent("player_queues/next") == skips + 1);
+    CHECK(find_text("you'll hear this less", true));
+    // From the song menu, a song that is not playing is only disliked.
+    core::MediaItem other = yellow();
+    other.uri = "spotify://track/other";
+    other.name = "Other song";
+    ui::open_track_menu(other);
+    g_panel->run(300);
+    CHECK(tap("Don't like this"));
+    g_panel->run(300);
+    CHECK(sent("music/favorites/set_item") == likes + 2);
+    CHECK(sent("player_queues/next") == skips + 1);
     ui::open(ui::ScreenId::Home);
 }
 

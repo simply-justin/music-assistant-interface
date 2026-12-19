@@ -5,7 +5,8 @@ namespace ui {
 namespace {
 
 using Kind = app::cmd::BrowseKind;
-enum class Tab : uint8_t { Favourites, Playlists, Albums, Artists, Tracks, Radio, Podcasts, Audiobooks };
+using Tab = LibraryTab;
+std::optional<Tab> g_requested;  // set by open_library(), taken by the screen when it opens
 
 class Library : public Screen {
 public:
@@ -21,7 +22,18 @@ public:
         lv_obj_set_style_pad_bottom(content_, 24, 0);
     }
 
-    void on_open() override { load(); }
+    void on_open() override {
+        if (g_requested) {
+            bool changed = *g_requested != tab_;
+            tab_ = *g_requested;
+            g_requested.reset();
+            if (changed) {
+                load();
+                return refresh(Topic::All);
+            }
+        }
+        load();
+    }
 
     void refresh(Topic t) override {
         if (t != Topic::All && t != Topic::Browse && t != Topic::Playlists) return;
@@ -36,6 +48,7 @@ private:
     Kind kind() const {
         switch (tab_) {
             case Tab::Favourites: return Kind::Favourites;
+            case Tab::Recent: return Kind::RecentlyPlayed;
             case Tab::Albums: return Kind::LibraryAlbums;
             case Tab::Artists: return Kind::LibraryArtists;
             case Tab::Tracks: return Kind::LibraryTracks;
@@ -53,7 +66,8 @@ private:
     void build_tabs() {
         lv_obj_clean(tabs_);
         struct T { Tab t; i18n::Str s; };
-        for (T x : {T{Tab::Favourites, i18n::Str::lib_favourites}, T{Tab::Playlists, i18n::Str::filter_playlists},
+        for (T x : {T{Tab::Favourites, i18n::Str::lib_favourites}, T{Tab::Recent, i18n::Str::lib_recent},
+                    T{Tab::Playlists, i18n::Str::filter_playlists},
                     T{Tab::Albums, i18n::Str::filter_albums}, T{Tab::Artists, i18n::Str::filter_artists},
                     T{Tab::Tracks, i18n::Str::filter_tracks}, T{Tab::Radio, i18n::Str::filter_radio},
                     T{Tab::Podcasts, i18n::Str::filter_podcasts}, T{Tab::Audiobooks, i18n::Str::filter_audiobooks}}) {
@@ -127,5 +141,10 @@ private:
 }  // namespace
 
 std::unique_ptr<Screen> make_library() { return std::make_unique<Library>(); }
+
+void open_library(LibraryTab tab) {
+    g_requested = tab;
+    open(ScreenId::Library);
+}
 
 }  // namespace ui

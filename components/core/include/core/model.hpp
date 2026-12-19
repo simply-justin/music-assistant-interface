@@ -41,6 +41,7 @@ struct MediaItem {
     bool favorite = false;
     bool available = true;         // MA's own flag: false when no source can play it any more
     bool editable = false;         // playlists: Music Assistant allows adding/removing songs
+    std::string owner;             // playlists: who made it (users can't be searched, so this tells lists apart)
     uint32_t duration_s = 0;       // 0 = unknown
     std::vector<ItemRef> artists;  // tracks, albums
     std::optional<ItemRef> album;  // tracks

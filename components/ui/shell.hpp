@@ -13,7 +13,8 @@
 namespace ui {
 
 // What changed, so a screen can skip work (e.g. a progress tick must not rebuild lists).
-enum class Topic : uint8_t { All, Connection, Players, Queue, Progress, Search, Playlists, Browse, Setup, Panel, Sleep, Update };
+enum class Topic : uint8_t { All, Connection, Players, Queue, Progress, Search, Playlists, Browse, Setup, Panel, Sleep, Update,
+                              Lyrics };  // after Update: only Now Playing gets it, never marked dirty
 
 // Latest snapshot of every core view.
 struct State {
@@ -30,6 +31,7 @@ struct State {
     std::vector<app::RecentSearch> recent_searches;  // newest first
     int sleep_minutes = 0;         // sleep timer, 0 = off
     app::UpdateView update;
+    std::shared_ptr<const app::LyricsView> lyrics;  // the last song asked for
     // Hearts tapped here, by uri: shown at once, whatever the (older) snapshot of the item says.
     std::map<std::string, bool> favourite_override;
     bool favourite(const core::MediaItem& m) const;
@@ -125,6 +127,10 @@ lv_obj_t* speaker_chip(lv_obj_t* parent);
 // rest of that list follows. `radio`: endless similar songs after it.
 void play(const core::MediaItem& item, const std::optional<core::MediaItem>& context = std::nullopt, bool radio = false);
 void set_favourite(const core::MediaItem& item, bool on);  // heart: shows at once, then tells the server
+void dislike(const core::MediaItem& item);                  // and skips it when it is the song playing
 void open_item(const core::MediaItem& item);  // tap: tracks/radio play, others open their detail
+// The Library at one of its tabs ("See all" on Home goes to the matching list).
+enum class LibraryTab : uint8_t { Favourites, Recent, Playlists, Albums, Artists, Tracks, Radio, Podcasts, Audiobooks };
+void open_library(LibraryTab tab);
 
 }  // namespace ui

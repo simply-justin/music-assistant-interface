@@ -59,7 +59,7 @@ The [Getting started](docs/getting-started.md) tutorial covers the prerequisites
 | Component | Version |
 |---|---|
 | Display | Waveshare ESP32-P4 10.1" touch panel (1280 × 800), with an ESP32-C6 for Wi-Fi |
-| Music Assistant | 2.x; verified against 2.10.13 (API schema 65) |
+| Music Assistant | 2.x; verified against 2.10.13 (API schema 65) and 2.11.0 (schema 133) |
 | Toolchain | ESP-IDF 5.5.6 or later (5.5.3+ for chip revision v3), CMake 3.16+, a C++17 compiler, Python 3 |
 
 ## Documentation

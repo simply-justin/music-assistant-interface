@@ -117,7 +117,7 @@ See [Design](design.md) for the visual system.
 
 ## The Music Assistant protocol
 
-Verified against Music Assistant 2.10.13 (API schema 65):
+Verified against Music Assistant 2.10.13 (API schema 65); every command and argument re-checked against 2.11.0 (schema 133):
 
 - **Transport.** `ws://<server>:8095/ws`. The server sends `server_info` first; the client must then send `auth` with its token (required since schema 28).
 - **Commands.** Every command and argument name in `ma_commands.cpp` matches the server's `/api-docs/commands.json`.
@@ -127,6 +127,12 @@ Verified against Music Assistant 2.10.13 (API schema 65):
 - **Clearing the queue.** `player_queues/clear` empties the whole queue and stops playback, even with `skip_stop: true`. To clear only the upcoming items, the panel deletes them one by one.
 - **Playlist positions** for `remove_playlist_tracks` count from 1.
 - **External IDs** are a list of `[type, value]` pairs. Images carry a `type` (the panel uses `thumb`) and a `proxy_id`.
+- **Covers (2.11).** Most tracks carry no image of their own: the cover is on their `album` (or the queue item's `image`). The parser falls back to those.
+- **Events (2.11).** The server no longer sends `queue_time_updated` every second while playing; a new song arrives as `queue_updated` and `player_updated`. The panel counts the time itself between updates.
+- **Playlists** carry an `owner` (the account that made them), shown next to the name: users can't be searched.
+- **Favourites (2.11)** are per user. Items no longer say whether they are a favourite; the `favorite` filter of `library_items` returns the calling user's own.
+- **Dislike (2.11)**: `music/favorites/set_item` with `favorite: false`; the server keeps disliked songs out of radio and mixes. The panel also skips the song when it is the one playing.
+- **Lyrics (2.11)**: `metadata/get_track_lyrics` wants the whole track object, so the lyrics feature fetches it with `music/item_by_uri` first. The answer is `[plain, lrc]`; LRC lines light up on Now Playing as the song plays.
 
 ### Security
 

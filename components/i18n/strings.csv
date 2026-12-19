@@ -64,6 +64,7 @@ filter_radio,Radio,Radio
 filter_podcasts,Podcasts,Podcasts
 filter_audiobooks,Audiobooks,Luisterboeken
 lib_favourites,Favourites,Favorieten
+lib_recent,Recently played,Recent gespeeld
 key_search,Search,Zoek
 key_space,space,spatie
 key_done,Done,Klaar
@@ -107,6 +108,7 @@ type_song,Song,Nummer
 type_album,Album,Album
 type_artist,Artist,Artiest
 type_playlist,Playlist,Afspeellijst
+playlist_by,By {},Door {}
 volume_each_speaker,Each speaker,Per speaker
 volume_hint,The top slider moves all speakers together. − and + step by 5.,De bovenste schuif regelt alle speakers samen. − en + verspringen per 5.
 settings_language,Language,Taal
@@ -361,3 +363,9 @@ wifi_lost_body,The Wi-Fi this panel used is gone or its password changed. New ro
 wifi_lost_after,"After joining, the panel looks for Music Assistant again by itself.","Daarna zoekt het paneel vanzelf weer naar Music Assistant."
 boot_updated,Updated to version {},Bijgewerkt naar versie {}
 wifi_lost_title_any,Can't find your Wi-Fi,Kan je wifi niet vinden
+toast_disliked,"Got it, you'll hear this less","Begrepen, je hoort dit minder vaak"
+menu_dislike,Don't like this,Niet leuk
+np_lyrics,Lyrics,Songtekst
+lyrics_loading,Looking for the lyrics…,Songtekst zoeken…
+lyrics_none,No lyrics found for this song,Geen songtekst gevonden voor dit nummer
+lyrics_failed,Couldn't load the lyrics,Songtekst laden lukte niet

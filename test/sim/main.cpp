@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "backend/mock_backend.hpp"
 #include "art_loader.hpp"
 #include "fake_platform.hpp"
+#include "fonts/assets.hpp"
 #include "host_ma_backend.hpp"
 #include "lvgl.h"
 #include "ui/ui.hpp"
@@ -169,6 +171,21 @@ int main(int argc, char** argv) {
     }
     ui::open(ui::ScreenId::NowPlaying);
     shot("02_now_playing");
+    {  // the lyrics instead of "Up next": tap the microphone, then tap it again to go back
+        auto tap_icon = [&](const char* glyph) {
+            std::function<lv_obj_t*(lv_obj_t*)> find = [&](lv_obj_t* o) -> lv_obj_t* {
+                if (lv_obj_check_type(o, &lv_label_class) && std::string(lv_label_get_text(o)) == glyph) return lv_obj_get_parent(o);
+                for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i)
+                    if (lv_obj_t* f = find(lv_obj_get_child(o, static_cast<int32_t>(i)))) return f;
+                return nullptr;
+            };
+            if (lv_obj_t* b = find(lv_screen_active())) lv_obj_send_event(b, LV_EVENT_SHORT_CLICKED, nullptr);
+        };
+        tap_icon(ui::icon::lyrics);
+        run(2500);  // the lyrics come from the server's lyrics providers
+        shot("02b_now_playing_lyrics");
+        tap_icon(ui::icon::lyrics);
+    }
     {  // search history: a song, an artist, a station and typed words (Spotify-style rows)
         auto pick = [&](core::MediaType t, const char* id, const char* prov, const char* name, const char* uri, const char* artist) {
             core::MediaItem m;

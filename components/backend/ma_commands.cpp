@@ -212,6 +212,25 @@ Request favorite_remove(core::MediaType type, const std::string& library_item_id
     return r;
 }
 
+Request favorite_set(const std::string& uri, bool like) {
+    Request r = make("music/favorites/set_item");
+    cJSON_AddStringToObject(r.args.get(), "item", uri.c_str());
+    cJSON_AddBoolToObject(r.args.get(), "favorite", like);
+    return r;
+}
+
+Request item_by_uri(const std::string& uri) {
+    Request r = make("music/item_by_uri");
+    cJSON_AddStringToObject(r.args.get(), "uri", uri.c_str());
+    return r;
+}
+
+Request track_lyrics(const cJSON* track) {
+    Request r = make("metadata/get_track_lyrics");
+    cJSON_AddItemToObject(r.args.get(), "track", cJSON_Duplicate(track, true));
+    return r;
+}
+
 namespace {
 Request on_item(const char* command, const core::MediaItem& item) {
     Request r = make(command);
@@ -296,6 +315,20 @@ std::string id_str(const cJSON* o, const char* key) {
     return cJSON_IsString(v) ? v->valuestring : "";
 }
 
+// The cover: metadata.images (the "thumb", else the first), else the item's own "image".
+std::optional<core::Image> image(const cJSON* o) {
+    const cJSON* img = nullptr;
+    const cJSON* candidate;
+    cJSON_ArrayForEach(candidate, cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(o, "metadata"), "images")) {
+        if (!img || json_str(candidate, "type") == "thumb") img = candidate;
+        if (json_str(candidate, "type") == "thumb") break;
+    }
+    if (!img && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(o, "image"))) img = cJSON_GetObjectItemCaseSensitive(o, "image");
+    if (!img) return std::nullopt;
+    return core::Image{json_str(img, "path"), json_str(img, "provider"), json_str(img, "proxy_id"),
+                       json_bool(img, "remotely_accessible")};
+}
+
 }  // namespace
 
 core::MediaItem media_item(const cJSON* o) {
@@ -308,6 +341,7 @@ core::MediaItem media_item(const cJSON* o) {
     m.uri = json_str(o, "uri");
     m.favorite = json_bool(o, "favorite");
     m.editable = json_bool(o, "is_editable");
+    m.owner = json_str(o, "owner");
     m.available = json_bool(o, "available", true);
     m.duration_s = static_cast<uint32_t>(json_num(o, "duration"));
 
@@ -333,19 +367,10 @@ core::MediaItem media_item(const cJSON* o) {
     const cJSON* podcast = cJSON_GetObjectItemCaseSensitive(o, "podcast");  // an episode's show, where an album would be
     if (!m.album && cJSON_IsObject(podcast)) m.album = item_ref(podcast);
 
-    const cJSON* meta = cJSON_GetObjectItemCaseSensitive(o, "metadata");
-    const cJSON* images = cJSON_GetObjectItemCaseSensitive(meta, "images");
-    const cJSON* img = nullptr;
-    const cJSON* candidate;
-    cJSON_ArrayForEach(candidate, images) {  // prefer the cover ("thumb"), else the first image
-        if (!img || json_str(candidate, "type") == "thumb") img = candidate;
-        if (json_str(candidate, "type") == "thumb") break;
-    }
-    if (!img && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(o, "image"))) img = cJSON_GetObjectItemCaseSensitive(o, "image");
-    if (img) {
-        m.image = core::Image{json_str(img, "path"), json_str(img, "provider"), json_str(img, "proxy_id"),
-                              json_bool(img, "remotely_accessible")};
-    }
+    // MA 2.11 gives most tracks no image of their own: the cover is on their album (or show).
+    m.image = image(o);
+    if (!m.image && cJSON_IsObject(album)) m.image = image(album);
+    if (!m.image && cJSON_IsObject(podcast)) m.image = image(podcast);
     return m;
 }
 
@@ -415,6 +440,7 @@ core::QueueItem queue_item(const cJSON* o) {
     q.available = json_bool(o, "available", true);
     const cJSON* media = cJSON_GetObjectItemCaseSensitive(o, "media_item");
     if (cJSON_IsObject(media)) q.media = media_item(media);
+    if (q.media && !q.media->image) q.media->image = image(o);  // the queue item carries the cover too
     return q;
 }
 
@@ -428,6 +454,12 @@ void queue_state(const cJSON* o, core::QueueState& q) {
     const cJSON* current = cJSON_GetObjectItemCaseSensitive(o, "current_item");
     if (cJSON_IsObject(current)) q.current = queue_item(current);
     else q.current.reset();
+}
+
+core::Lyrics lyrics(const cJSON* result) {
+    const cJSON* plain = cJSON_GetArrayItem(result, 0);
+    const cJSON* lrc = cJSON_GetArrayItem(result, 1);
+    return core::parse_lyrics(cJSON_IsString(plain) ? plain->valuestring : "", cJSON_IsString(lrc) ? lrc->valuestring : "");
 }
 
 }  // namespace ma::parse

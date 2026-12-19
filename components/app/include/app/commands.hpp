@@ -68,6 +68,8 @@ struct RemoveFromQueue { std::string queue_item_id; };
 struct MoveInQueue { std::string queue_item_id; int shift; };
 struct PlayQueueIndex { int index; };
 struct SetFavourite { core::MediaItem item; bool on; };
+struct Dislike { core::MediaItem item; };                         // kept out of radio and mixes
+struct LoadLyrics { core::MediaItem item; };                      // the song's lyrics → LyricsView
 struct SetLanguage { i18n::Lang lang; };
 struct SaveRecentSearch { std::string text; };                    // the user acted on this search
 struct SaveRecentItem { core::MediaItem item; };                  // opened or played from search results
@@ -123,6 +125,6 @@ using Command = std::variant<cmd::Search, cmd::SearchMore, cmd::Play, cmd::AddTo
                              cmd::SetupScanWifi, cmd::SetupJoinWifi, cmd::SetupFindServers, cmd::SetupUseServer,
                              cmd::SetupToken, cmd::SetupFinish, cmd::SetupUseOtherServer, cmd::SetDisplay, cmd::SetDimmed, cmd::SetDiagnostics, cmd::SetAppearance,
                              cmd::SetSourceOrder, cmd::Reconnect, cmd::SignInAgain, cmd::RestartPanel, cmd::ResetPanel,
-                             cmd::PlayerChanged>;
+                             cmd::PlayerChanged, cmd::Dislike, cmd::LoadLyrics>;
 
 }  // namespace app

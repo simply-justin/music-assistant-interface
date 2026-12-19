@@ -56,6 +56,7 @@ private:
     std::deque<Delivery> deliveries_;
     Json catalog_, players_, queue_;  // queue_ = array of queue items
     int next_queue_item_ = 1;
+    int current_ = 0;  // index of the playing item; player_queues/next moves it like the server
 };
 
 }  // namespace backend

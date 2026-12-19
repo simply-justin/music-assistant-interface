@@ -479,7 +479,8 @@ std::string subtitle(const core::MediaItem& m) {
         case core::MediaType::Track: return artists;
         case core::MediaType::Album: return artists.empty() ? i18n::tr(Str::type_album) : std::string(i18n::tr(Str::type_album)) + " · " + artists;
         case core::MediaType::Artist: return i18n::tr(Str::type_artist);
-        case core::MediaType::Playlist: return i18n::tr(Str::type_playlist);
+        case core::MediaType::Playlist:
+            return m.owner.empty() ? i18n::tr(Str::type_playlist) : std::string(i18n::tr(Str::type_playlist)) + " · " + m.owner;
         case core::MediaType::Radio: return i18n::tr(Str::type_radio);
         case core::MediaType::Podcast: return i18n::tr(Str::type_podcast);
         case core::MediaType::Episode: return m.album ? m.album->name : i18n::tr(Str::type_episode);  // the podcast's name

@@ -12,6 +12,7 @@
 #include "backend/backend.hpp"
 #include "core/model.hpp"
 #include "core/search.hpp"
+#include "core/text.hpp"
 
 namespace app {
 
@@ -107,6 +108,12 @@ struct PanelView {
     bool just_updated = false;           // first start on a new firmware version
 };
 
+struct LyricsView {
+    std::string uri;  // the song they belong to
+    bool loading = true, failed = false;
+    core::Lyrics lyrics;  // empty when the server has none
+};
+
 struct PlaylistsView {
     std::vector<core::MediaItem> playlists;  // library playlists; `editable` ones go in the picker
 };
@@ -115,6 +122,7 @@ using Update = std::variant<ConnectionView, std::shared_ptr<const core::SearchVi
                             std::shared_ptr<const core::QueueState>, std::shared_ptr<const PlaylistsView>,
                             std::shared_ptr<const BrowseView>, std::shared_ptr<const SetupView>,
                             std::shared_ptr<const PanelView>, Toast,
-                            LanguageChanged, FavouriteFailed, QueueTime, SleepTimerView, RecentSearches, UpdateView>;
+                            LanguageChanged, FavouriteFailed, QueueTime, SleepTimerView, RecentSearches, UpdateView,
+                            std::shared_ptr<const LyricsView>>;
 
 }  // namespace app

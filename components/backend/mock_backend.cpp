@@ -30,7 +30,7 @@ constexpr const char* kCatalog = R"json([
   "provider_mappings":[{"item_id":"4gzpq5DPGxSnKTe4SA8HAU","provider_domain":"spotify","provider_instance":"spotify--a1","available":true,"in_library":true}]},
  {"media_type":"artist","item_id":"UCDPM_n1atn2ijUwHd0NNRQw","provider":"ytmusic--b2","name":"Coldplay","uri":"ytmusic://artist/UCDPM_n1atn2ijUwHd0NNRQw",
   "provider_mappings":[{"item_id":"UCDPM_n1atn2ijUwHd0NNRQw","provider_domain":"ytmusic","provider_instance":"ytmusic--b2","available":true}]},
- {"media_type":"playlist","item_id":"p1","provider":"spotify--a1","name":"Coldplay Essentials","uri":"spotify://playlist/p1",
+ {"media_type":"playlist","item_id":"p1","provider":"spotify--a1","name":"Coldplay Essentials","owner":"Spotify","uri":"spotify://playlist/p1",
   "provider_mappings":[{"item_id":"p1","provider_domain":"spotify","provider_instance":"spotify--a1","available":true}]},
  {"media_type":"album","item_id":"a1","provider":"library","name":"Parachutes","uri":"library://album/a1","favorite":true,
   "artists":[{"item_id":"3","provider":"library","name":"Coldplay","uri":"library://artist/3"}]},
@@ -102,11 +102,13 @@ Json MockBackend::queue_object(const std::string& queue_id) const {
     Json q(cJSON_CreateObject());
     cJSON_AddStringToObject(q.get(), "queue_id", queue_id.c_str());
     bool empty = cJSON_GetArraySize(queue_.get()) == 0;
-    cJSON_AddNumberToObject(q.get(), "current_index", empty ? -1 : 0);
+    int size = cJSON_GetArraySize(queue_.get());
+    int current = empty ? -1 : std::min(current_, size - 1);
+    cJSON_AddNumberToObject(q.get(), "current_index", current);
     cJSON_AddBoolToObject(q.get(), "shuffle_enabled", false);
     cJSON_AddStringToObject(q.get(), "repeat_mode", "off");
     cJSON_AddNumberToObject(q.get(), "elapsed_time", empty ? 0 : 92);
-    if (!empty) cJSON_AddItemToObject(q.get(), "current_item", cJSON_Duplicate(cJSON_GetArrayItem(queue_.get(), 0), true));
+    if (!empty) cJSON_AddItemToObject(q.get(), "current_item", cJSON_Duplicate(cJSON_GetArrayItem(queue_.get(), current), true));
     return q;
 }
 
@@ -224,7 +226,7 @@ Response MockBackend::handle(const Request& req) {
     } else if (c == "music/playlists/library_items") {
         r.result.reset(cJSON_Parse(R"json([
           {"media_type":"playlist","item_id":"1","provider":"library","name":"Friday Night Mix","uri":"library://playlist/1","is_editable":true},
-          {"media_type":"playlist","item_id":"2","provider":"library","name":"Discover Weekly","uri":"library://playlist/2","is_editable":false}
+          {"media_type":"playlist","item_id":"2","provider":"library","name":"Discover Weekly","owner":"Spotify","uri":"library://playlist/2","is_editable":false}
         ])json"));
     } else if (c == "music/playlists/create_playlist") {
         r.result.reset(cJSON_CreateObject());
@@ -289,6 +291,19 @@ Response MockBackend::handle(const Request& req) {
             cJSON_ArrayForEach(pm, cJSON_GetObjectItemCaseSensitive(item, "provider_mappings"))
                 if (json_str(pm, "item_id") == id) r.result.reset(cJSON_Duplicate(item, true));
         }
+    } else if (c == "music/item_by_uri") {
+        std::string uri = json_str(args, "uri");
+        const cJSON* item;
+        cJSON_ArrayForEach(item, catalog_.get())
+            if (json_str(item, "uri") == uri) r.result.reset(cJSON_Duplicate(item, true));
+        if (!r.result) r.ok = false, r.error_code = "999", r.details = "not found";
+    } else if (c == "metadata/get_track_lyrics") {
+        // [plain, lrc]: test lines (not the song's) for the first mock song, none for the rest.
+        const cJSON* track = cJSON_GetObjectItemCaseSensitive(args, "track");
+        if (json_str(track, "name") == "Viva La Vida")
+            r.result.reset(cJSON_Parse(R"(["Test line one\nTest line two", "[00:00.50] Test line one\n[00:30.00] Test line two\n[01:00.00] Test line three"])"));
+        else
+            r.result.reset(cJSON_Parse("[null, null]"));
     } else if (c == "music/podcasts/podcast_episodes") {
         r.result.reset(cJSON_Parse(R"json([
           {"media_type":"podcast_episode","item_id":"e2","provider":"library","name":"Tuesday's episode","uri":"library://podcast_episode/e2","duration":1500,
@@ -319,7 +334,10 @@ Response MockBackend::handle(const Request& req) {
             cJSON_AddItemToArray(r.result.get(), cJSON_Duplicate(cJSON_GetArrayItem(queue_.get(), i), true));
     } else if (c == "player_queues/play_media") {
         std::string option = json_str(args, "option");
-        if (option != "add" && option != "next") queue_.reset(cJSON_CreateArray());
+        if (option != "add" && option != "next") {
+            queue_.reset(cJSON_CreateArray());
+            current_ = 0;
+        }
         const cJSON* uri;
         cJSON_ArrayForEach(uri, cJSON_GetObjectItemCaseSensitive(args, "media")) {
             std::string u = uri->valuestring;
@@ -336,6 +354,11 @@ Response MockBackend::handle(const Request& req) {
             for (const auto& s : songs) add_to_queue(s);
         }
         emit("queue_items_updated", json_str(args, "queue_id"), nullptr);
+        emit("queue_updated", json_str(args, "queue_id"), queue_object(json_str(args, "queue_id")));
+    } else if (c == "player_queues/next" || c == "player_queues/previous") {
+        // MA 2.11 announces a new song with queue_updated only (no queue_time_updated every second).
+        int size = cJSON_GetArraySize(queue_.get());
+        if (size > 0) current_ = (current_ + (c == "player_queues/next" ? 1 : size - 1)) % size;
         emit("queue_updated", json_str(args, "queue_id"), queue_object(json_str(args, "queue_id")));
     } else if (c == "player_queues/clear") {
         // Like MA 2.10.13: everything goes, including what's playing.

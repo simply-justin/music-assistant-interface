@@ -1,5 +1,5 @@
-// Now Playing (direction A): art-coloured page, big cover + title on the left, "Up next" on the
-// right. Transport, progress and volume live in the player bar below, so they are not repeated.
+// Now Playing (direction A): art-coloured page, big cover + title on the left, "Up next" or the
+// lyrics on the right. Transport, progress and volume live in the player bar below, so they are not repeated.
 #include "../shell.hpp"
 #include "../text.hpp"
 
@@ -15,7 +15,9 @@ public:
     }
 
     void refresh(Topic t) override {
-        if (t == Topic::Progress || t == Topic::Search || t == Topic::Browse || t == Topic::Setup || t == Topic::Update) return;
+        if (t == Topic::Progress) return follow_lyrics();
+        if (t == Topic::Lyrics) return build_right();
+        if (t == Topic::Search || t == Topic::Browse || t == Topic::Setup || t == Topic::Update) return;
         // Speaker updates (any speaker's volume, state…) matter here only through the selected one's
         // stream title (radio) and the song itself: skip the rest, a rebuild re-tints the whole page.
         if (t == Topic::Players && players_key() == shown_key_) return;
@@ -57,6 +59,8 @@ private:
     void rebuild() {
         shown_key_ = players_key();
         lv_obj_clean(root_);
+        right_ = nullptr;
+        lyric_labels_.clear();
         auto item = state().now_playing();
         const core::PlayerState* p = state().selected();
 
@@ -69,6 +73,12 @@ private:
         int sleep = state().sleep_minutes;
         if (sleep > 0) kit::text(header, i18n::tr(i18n::Str::sleep_active, std::to_string(sleep)), theme::meta(), theme::text2());
         kit::icon_button(header, icon::moon, [] { sleep_sheet(); }, 56, 28, false, sleep > 0 ? theme::accent() : theme::text());
+        if (item && item->type == core::MediaType::Track) {
+            kit::icon_button(header, icon::lyrics, [this] {
+                g_lyrics = !g_lyrics;
+                rebuild();  // the button's colour changes too
+            }, 56, 28, g_lyrics, g_lyrics ? theme::accent() : theme::text());  // outlined while on: the neutral accent is white too
+        }
         if (item) {
             auto it = *item;
             kit::icon_button(header, icon::more, [it] { open_track_menu(it); }, 56, 28);
@@ -119,21 +129,40 @@ private:
         std::string sub = radio && p && !p->media_title.empty() ? p->media_title + " · " + p->media_artist : kit::subtitle(*item);
         kit::text(col, sub, theme::meta(), theme::text2());
         auto it = *item;
+        if (it.type == core::MediaType::Track)
+            kit::icon_button(titles, icon::dislike, [it] { dislike(it); }, 56, 28, false, theme::text());
         bool fav = state().favourite(it);
         kit::icon_button(titles, fav ? icon::heart_filled : icon::heart, [it, fav] { set_favourite(it, !fav); }, 56, 28, false,
                          theme::text());
 
-        // Right: up next.
-        lv_obj_t* right = kit::column(body, 4);
-        lv_obj_set_flex_grow(right, 1);
-        lv_obj_set_width(right, 1);
-        lv_obj_set_height(right, kArt + 80);
+        // Right: up next, or the lyrics.
+        right_ = kit::column(body, 4);
+        lv_obj_set_flex_grow(right_, 1);
+        lv_obj_set_width(right_, 1);
+        lv_obj_set_height(right_, kArt + 80);
+        build_right();
+    }
+
+    // The right column on its own: the lyrics toggle and their arrival rebuild only this.
+    void build_right() {
+        if (!right_) return;
+        lv_obj_clean(right_);
+        lyric_labels_.clear();
+        lyric_line_ = -1;
+        auto item = state().now_playing();
+        if (!item) return;
+        const auto* q = state().queue.get();
+        bool radio = item->type == core::MediaType::Radio;
+        lv_obj_t* right = right_;
+        bool lyrics = g_lyrics && item->type == core::MediaType::Track;
         lv_obj_t* head = kit::row(right, 12);
         lv_obj_set_width(head, lv_pct(100));
         lv_obj_set_style_margin_bottom(head, 8, 0);
-        lv_obj_t* ht = kit::text(head, tr(radio ? i18n::Str::np_live_radio : i18n::Str::np_up_next), theme::h2(), theme::text());
+        i18n::Str heading = lyrics ? i18n::Str::np_lyrics : radio ? i18n::Str::np_live_radio : i18n::Str::np_up_next;
+        lv_obj_t* ht = kit::text(head, tr(heading), theme::h2(), theme::text());
         lv_obj_set_flex_grow(ht, 1);
         lv_obj_set_style_pad_left(ht, kRowInset, 0);  // in line with the row content below, not the row edge
+        if (lyrics) return build_lyrics(*item);
         if (radio) {
             kit::text(right, tr(i18n::Str::np_radio_hint), theme::meta(), theme::text2(), true);
             return;
@@ -156,12 +185,66 @@ private:
         if (!shown) kit::text(right, tr(i18n::Str::queue_empty), theme::meta(), theme::text2(), true);
     }
 
+    void build_lyrics(const core::MediaItem& item) {
+        const app::LyricsView* v = state().lyrics.get();
+        if (!v || v->uri != item.uri) {
+            send(app::cmd::LoadLyrics{item});  // the answer arrives as Topic::Lyrics
+            v = nullptr;
+        }
+        auto note = [this](i18n::Str s) {
+            lv_obj_t* l = kit::text(right_, tr(s), theme::lead(), theme::text2(), true);
+            lv_obj_set_width(l, lv_pct(100));
+            lv_obj_set_style_pad_left(l, kRowInset, 0);
+        };
+        if (!v || v->loading) return note(i18n::Str::lyrics_loading);
+        if (v->failed) return note(i18n::Str::lyrics_failed);
+        if (v->lyrics.lines.empty()) return note(i18n::Str::lyrics_none);
+        lv_obj_t* scroll = kit::column(right_, 14);
+        lv_obj_set_width(scroll, lv_pct(100));
+        lv_obj_set_flex_grow(scroll, 1);
+        lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+        lv_obj_set_style_pad_hor(scroll, kRowInset, 0);
+        lv_obj_set_style_pad_bottom(scroll, 200, 0);  // the last lines can still scroll up to the middle
+        bool synced = v->lyrics.synced;
+        for (const auto& line : v->lyrics.lines) {
+            lv_obj_t* l = kit::text(scroll, line.text.empty() ? " " : line.text, theme::h2(), synced ? theme::text2() : theme::text(), true);
+            lv_obj_set_width(l, lv_pct(100));
+            if (synced) lyric_labels_.push_back(l);
+        }
+        lyrics_ = state().lyrics;
+        follow_lyrics();
+    }
+
+    // Synced lyrics: the line being sung lights up and scrolls to the upper third.
+    // shortcut: follows the 1 Hz clock, so a line can light up to a second late; interpolate if that shows.
+    void follow_lyrics() {
+        if (lyric_labels_.empty() || !lyrics_) return;
+        int i = core::lyric_line_at(lyrics_->lyrics, state().elapsed_s * 1000);
+        if (i == lyric_line_) return;
+        if (lyric_line_ >= 0 && lyric_line_ < static_cast<int>(lyric_labels_.size()))
+            lv_obj_set_style_text_color(lyric_labels_[static_cast<size_t>(lyric_line_)], theme::text2(), 0);
+        lyric_line_ = i;
+        if (i < 0 || i >= static_cast<int>(lyric_labels_.size())) return;
+        lv_obj_t* l = lyric_labels_[static_cast<size_t>(i)];
+        lv_obj_set_style_text_color(l, theme::text(), 0);
+        lv_obj_t* scroll = lv_obj_get_parent(l);
+        lv_obj_update_layout(scroll);
+        int32_t target = lv_obj_get_y(l) - lv_obj_get_height(scroll) / 3;
+        lv_obj_scroll_to_y(scroll, target < 0 ? 0 : target, theme::motion() ? LV_ANIM_ON : LV_ANIM_OFF);
+    }
+
     // 512: the size the artwork proxy delivers, and the tallest cover that leaves room for the
     // title above the player bar (704 − 80 header − 112 title and padding).
     static constexpr int32_t kArt = 512;
     static constexpr int32_t kRowInset = 8;  // media_row's own horizontal padding
     lv_obj_t* root_ = nullptr;
+    lv_obj_t* right_ = nullptr;  // "Up next" / lyrics column
     std::string shown_key_;  // players_key() at the last rebuild
+    std::shared_ptr<const app::LyricsView> lyrics_;  // what lyric_labels_ show
+    std::vector<lv_obj_t*> lyric_labels_;            // one per synced line
+    int lyric_line_ = -1;                            // the lit one
+    static inline bool g_lyrics = false;             // lyrics instead of "Up next", kept while the panel runs
 };
 
 }  // namespace

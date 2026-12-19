@@ -28,6 +28,8 @@ struct Shell {
     SettingsPage page = SettingsPage::Appearance;
     lv_obj_t* ambient = nullptr;
     lv_obj_t* ambient_clock = nullptr;
+    lv_obj_t* ambient_np = nullptr;      // the sleep screen's "now playing", rebuilt when the song changes
+    std::string ambient_np_key;
     bool touches_hooked = false;
     std::string players_sig, queue_sig;  // signature() of the shown snapshot, kept to compare once
     std::string bar_key;                 // what the player bar was last built from
@@ -50,6 +52,7 @@ Screen& screen(ScreenId id) { return *shell().screens[static_cast<size_t>(id)]; 
 void build_sidebar();
 void refresh_bar();
 std::string bar_key();
+void follow_now_playing();
 
 constexpr uint32_t bit(Topic t) { return 1u << static_cast<unsigned>(t); }
 
@@ -456,7 +459,7 @@ void tick_progress(lv_timer_t*) {
     if (s.state.pending && !s.state.pending_active()) {
         // Settled, or never confirmed (the server refused it): show the real queue again.
         s.state.pending.reset();
-        refresh_bar();
+        follow_now_playing();
     }
     if (s.state.pending && !s.state.confirmed_at_ms) return;  // don't run the clock before the song has started
     if (!s.state.playing()) return;
@@ -701,6 +704,47 @@ lv_obj_t* banner(lv_obj_t* parent, const std::string& title, const std::string& 
     return b;
 }
 
+namespace {
+
+// What the sleep screen shows of the music: equal keys = nothing to redraw.
+std::string ambient_key() {
+    const State& st = shell().state;
+    auto item = st.now_playing();
+    const core::PlayerState* p = st.selected();
+    return item && st.playing() ? item->uri + '|' + item->name + '|' + kit::subtitle(*item) + '|' + (p ? p->name : "") : "-";
+}
+
+void build_ambient_now_playing() {
+    auto& s = shell();
+    if (!s.ambient_np) return;
+    lv_obj_clean(s.ambient_np);
+    s.ambient_np_key = ambient_key();
+    auto item = s.state.now_playing();
+    if (!item || !s.state.playing()) return;
+    bool night = s.state.panel && s.state.panel->night_now;
+    lv_color_t fg = night ? lv_color_hex(0x8F8F8F) : lv_color_white();
+    lv_color_t fg2 = night ? lv_color_hex(0x6E6E6E) : lv_color_hex(0xA3A3A3);
+    // No cover at night: a bright cover in a dark room glares.
+    if (!night) kit::art(s.ambient_np, *item, 120, theme::r_art(), lv_color_black());
+    lv_obj_t* col = kit::column(s.ambient_np, 6);
+    lv_obj_set_width(col, 300);
+    lv_obj_t* who = kit::row(col, 8);
+    kit::equalizer(who, fg2, !night);
+    const core::PlayerState* pl = s.state.selected();
+    kit::text(who, pl ? pl->name : "", theme::label(), fg2);
+    kit::text(col, item->name, theme::h2(), fg);
+    kit::text(col, kit::subtitle(*item), theme::meta(), fg2);
+}
+
+// The song (or the speaker's state) changed: the player bar and the sleep screen follow.
+void follow_now_playing() {
+    auto& s = shell();
+    if (bar_key() != s.bar_key) refresh_bar();
+    if (s.ambient_np && ambient_key() != s.ambient_np_key) build_ambient_now_playing();
+}
+
+}  // namespace
+
 void show_ambient() {
     auto& s = shell();
     if (s.ambient) return;
@@ -734,20 +778,10 @@ void show_ambient() {
         lv_obj_t* d = kit::text(left, date, theme::h2(), fg2);
         lv_obj_set_style_pad_left(d, 8, 0);
 
-        // Bottom-right: what's playing (no cover at night: a bright cover in a dark room glares).
-        if (auto item = s.state.now_playing(); item && s.state.playing()) {
-            lv_obj_t* np = kit::row(a, 20);
-            lv_obj_align(np, LV_ALIGN_BOTTOM_RIGHT, -72, -80);
-            if (!night) kit::art(np, *item, 120, theme::r_art(), lv_color_black());
-            lv_obj_t* col = kit::column(np, 6);
-            lv_obj_set_width(col, 300);
-            lv_obj_t* who = kit::row(col, 8);
-            kit::equalizer(who, fg2, !night);
-            const core::PlayerState* pl = s.state.selected();
-            kit::text(who, pl ? pl->name : "", theme::label(), fg2);
-            kit::text(col, item->name, theme::h2(), fg);
-            kit::text(col, kit::subtitle(*item), theme::meta(), fg2);
-        }
+        // Bottom-right: what's playing; it follows the song while the panel sleeps.
+        s.ambient_np = kit::row(a, 20);
+        lv_obj_align(s.ambient_np, LV_ALIGN_BOTTOM_RIGHT, -72, -80);
+        build_ambient_now_playing();
     }
     lv_obj_t* hint = kit::text(a, tr(i18n::Str::ambient_tap), theme::label(), lv_color_hex(0x4A4A4A));
     lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -40, 32);
@@ -760,6 +794,7 @@ void show_ambient() {
         lv_obj_delete_async(sh.ambient);
         sh.ambient = nullptr;
         sh.ambient_clock = nullptr;
+        sh.ambient_np = nullptr;
         lv_display_trigger_activity(nullptr);
         send(app::cmd::SetDimmed{false});
     }, LV_EVENT_PRESSED, nullptr);
@@ -785,6 +820,12 @@ void set_favourite(const core::MediaItem& item, bool on) {
         shell().dirty[static_cast<size_t>(shell().current)] = 0;
         screen(shell().current).refresh(Topic::All);  // repaint the heart
     });
+}
+
+void dislike(const core::MediaItem& item) {
+    auto now = shell().state.now_playing();
+    send(app::cmd::Dislike{item});
+    if (now && now->uri == item.uri) send(app::cmd::Next{});
 }
 
 void play(const core::MediaItem& item, const std::optional<core::MediaItem>& context, bool radio) {
@@ -912,6 +953,11 @@ void apply(app::Update update) {
     } else if (auto* rs = std::get_if<app::RecentSearches>(&update)) {
         s.state.recent_searches = rs->entries;
         topic = Topic::Search;
+    } else if (auto* lv = std::get_if<std::shared_ptr<const app::LyricsView>>(&update)) {
+        s.state.lyrics = *lv;
+        // Only Now Playing shows them, and it asks again when opened: nothing to mark elsewhere.
+        if (s.current == ScreenId::NowPlaying) screen(s.current).refresh(Topic::Lyrics);
+        return;
     } else if (auto* uv = std::get_if<app::UpdateView>(&update)) {
         s.state.update = *uv;
         topic = Topic::Update;
@@ -970,10 +1016,7 @@ void apply(app::Update update) {
     // The sidebar shows only the playlists; the bar only what bar_key() covers. Rebuilding them for
     // every speaker or queue update cost a full bar (cover included) several times a minute.
     if (topic == Topic::Playlists) build_sidebar();
-    if (topic == Topic::Queue || topic == Topic::Players) {
-        std::string key = bar_key();
-        if (key != s.bar_key) refresh_bar();
-    }
+    if (topic == Topic::Queue || topic == Topic::Players) follow_now_playing();
 }
 
 }  // namespace ui

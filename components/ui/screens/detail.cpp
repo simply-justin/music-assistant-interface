@@ -74,6 +74,8 @@ private:
                                                                  : i18n::Str::type_playlist;
         kit::overline(info, tr(type));
         kit::text(info, item.name, theme::h1(), theme::text(), true);
+        if (item.type == core::MediaType::Playlist && !item.owner.empty())
+            kit::text(info, i18n::tr(i18n::Str::playlist_by, item.owner), theme::body(), theme::text2());
         if (item.type == core::MediaType::Audiobook && !kit::subtitle(item).empty())
             kit::text(info, kit::subtitle(item), theme::body(), theme::text2());  // the author
         if (track_count && item.type == core::MediaType::Podcast)
@@ -93,7 +95,7 @@ private:
                 confirm(i18n::tr(i18n::Str::edit_delete_title, item.name), tr(i18n::Str::edit_delete_body),
                         tr(i18n::Str::edit_delete_keep), tr(i18n::Str::edit_delete), [item] {
                             send(app::cmd::DeletePlaylist{item});
-                            open(ScreenId::Library);
+                            open_library(LibraryTab::Playlists);  // where the deleted playlist was
                         });
             });
             kit::button(actions, kit::Button::Primary, icon::check, tr(i18n::Str::edit_done), [this] {

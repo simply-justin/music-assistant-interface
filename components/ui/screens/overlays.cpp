@@ -290,6 +290,11 @@ void open_track_menu(const core::MediaItem& item) {
                  kit::close_sheets();
                  set_favourite(it, !fav);
              });
+    if (item.type == core::MediaType::Track)
+        menu_row(actions, icon::dislike, tr(i18n::Str::menu_dislike), [it] {
+            kit::close_sheets();
+            dislike(it);
+        });
     if (item.album) {
         core::MediaItem album;
         album.type = core::MediaType::Album;

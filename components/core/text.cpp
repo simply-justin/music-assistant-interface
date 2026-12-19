@@ -174,4 +174,64 @@ bool version_newer(std::string_view published, std::string_view current) {
     return false;  // same release, or a build made after it
 }
 
+Lyrics parse_lyrics(std::string_view plain, std::string_view lrc) {
+    Lyrics out;
+    auto each_line = [](std::string_view text, auto&& fn) {
+        while (!text.empty()) {
+            size_t nl = text.find('\n');
+            std::string_view line = text.substr(0, nl);
+            if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+            fn(line);
+            if (nl == std::string_view::npos) break;
+            text.remove_prefix(nl + 1);
+        }
+    };
+    // "[mm:ss.xx]" (one or more stamps) then the text; tags like "[ar:Name]" have no digits and are skipped.
+    each_line(lrc, [&](std::string_view line) {
+        std::vector<uint32_t> stamps;
+        while (line.size() > 2 && line[0] == '[') {
+            size_t close = line.find(']');
+            if (close == std::string_view::npos) break;
+            std::string_view tag = line.substr(1, close - 1);
+            size_t colon = tag.find(':');
+            if (colon == std::string_view::npos || colon == 0 || !std::isdigit(static_cast<unsigned char>(tag[0]))) break;
+            uint32_t min = 0, ms = 0, scale = 1000;
+            bool ok = true, frac = false;
+            for (size_t i = 0; i < colon; ++i) {
+                if (!std::isdigit(static_cast<unsigned char>(tag[i]))) ok = false;
+                else min = min * 10 + static_cast<uint32_t>(tag[i] - '0');
+            }
+            uint32_t sec = 0;
+            for (size_t i = colon + 1; i < tag.size(); ++i) {
+                char c = tag[i];
+                if (c == '.' || c == ':') frac = true;
+                else if (!std::isdigit(static_cast<unsigned char>(c))) ok = false;
+                else if (!frac) sec = sec * 10 + static_cast<uint32_t>(c - '0');
+                else if (scale > 1) ms += static_cast<uint32_t>(c - '0') * (scale /= 10);
+            }
+            if (!ok) break;
+            stamps.push_back((min * 60 + sec) * 1000 + ms);
+            line.remove_prefix(close + 1);
+        }
+        while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
+        for (uint32_t at : stamps) out.lines.push_back({at, std::string(line)});
+    });
+    if (!out.lines.empty()) {
+        std::stable_sort(out.lines.begin(), out.lines.end(), [](const LyricLine& a, const LyricLine& b) { return a.at_ms < b.at_ms; });
+        out.synced = true;
+        return out;
+    }
+    each_line(plain, [&](std::string_view line) { out.lines.push_back({0, std::string(line)}); });
+    // Trailing blank lines say nothing.
+    while (!out.lines.empty() && out.lines.back().text.empty()) out.lines.pop_back();
+    return out;
+}
+
+int lyric_line_at(const Lyrics& l, uint32_t elapsed_ms) {
+    if (!l.synced) return -1;
+    auto it = std::upper_bound(l.lines.begin(), l.lines.end(), elapsed_ms,
+                               [](uint32_t t, const LyricLine& line) { return t < line.at_ms; });
+    return static_cast<int>(it - l.lines.begin()) - 1;
+}
+
 }  // namespace core

@@ -111,13 +111,16 @@ private:
 
     // Recently played (or your playlists if nothing was played yet): one row of equal covers.
     void recent() {
-        lv_obj_t* sh = kit::section_header(root_, tr(i18n::Str::home_recently_played), tr(i18n::Str::home_see_all), [] { open(ScreenId::Library); });
+        std::vector<core::MediaItem> items;
+        if (const auto* recent = state().list(Kind::RecentlyPlayed)) items = recent->items;
+        bool playlists = items.empty() && state().playlists && filter_ != Filter::Radio;
+        if (playlists) items = state().playlists->playlists;
+        // "See all" opens the list this row is the start of.
+        LibraryTab all = playlists ? LibraryTab::Playlists : LibraryTab::Recent;
+        lv_obj_t* sh = kit::section_header(root_, tr(i18n::Str::home_recently_played), tr(i18n::Str::home_see_all), [all] { open_library(all); });
         lv_obj_set_style_margin_top(sh, kSectionGap, 0);
         lv_obj_t* cards = kit::row(root_, kGap);
         lv_obj_set_flex_align(cards, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        std::vector<core::MediaItem> items;
-        if (const auto* recent = state().list(Kind::RecentlyPlayed)) items = recent->items;
-        if (items.empty() && state().playlists && filter_ != Filter::Radio) items = state().playlists->playlists;
         items.erase(std::remove_if(items.begin(), items.end(), [this](const core::MediaItem& m) { return !keep(m); }), items.end());
         for (size_t i = 0; i < items.size() && i < kPerRow; ++i) {
             const auto& it = items[i];
@@ -136,7 +139,7 @@ private:
         if (filter_ == Filter::Music) return;
         const auto* radio = state().list(Kind::LibraryRadio);
         if (!radio || radio->items.empty()) return;
-        lv_obj_t* sh = kit::section_header(root_, tr(i18n::Str::home_stations), tr(i18n::Str::home_see_all), [] { open(ScreenId::Library); });
+        lv_obj_t* sh = kit::section_header(root_, tr(i18n::Str::home_stations), tr(i18n::Str::home_see_all), [] { open_library(LibraryTab::Radio); });
         lv_obj_set_style_margin_top(sh, kSectionGap, 0);
         lv_obj_t* row = kit::row(root_, kGap);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
