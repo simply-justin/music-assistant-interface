@@ -76,7 +76,7 @@ private:
         if (item && item->type == core::MediaType::Track) {
             kit::icon_button(header, icon::lyrics, [this] {
                 g_lyrics = !g_lyrics;
-                rebuild();  // the button's colour changes too
+                kit::later([this] { rebuild(); });  // later: rebuild deletes this button mid-click
             }, 56, 28, g_lyrics, g_lyrics ? theme::accent() : theme::text());  // outlined while on: the neutral accent is white too
         }
         if (item) {

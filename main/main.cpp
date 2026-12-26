@@ -219,7 +219,9 @@ void start_ui() {
         ESP_LOGE(TAG, "could not take the LVGL lock");
         return;
     }
-    ui::set_art_loader([](ui::ArtRequest r, auto done) { board::art_load(std::move(r), std::move(done)); }, 24u << 20);
+    // 8 MB: the 32 MB PSRAM also holds three frame buffers (~6 MB), the code (XIP) and every MA
+    // reply; 24 MB filled it once songs had covers (2.11) and a failed allocation aborts.
+    ui::set_art_loader([](ui::ArtRequest r, auto done) { board::art_load(std::move(r), std::move(done)); }, 8u << 20);
     ui::start([](app::Command c) { post_job([c = std::move(c)]() mutable { g_app.load()->handle(std::move(c)); }); });
     lv_timer_create(drain_updates, 10, nullptr);
     esp_lv_adapter_unlock();
